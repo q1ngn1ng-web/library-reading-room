@@ -1,3 +1,4 @@
+import Vue from 'vue'
 import { getSeatStatus, getFloors, getSeatDetail, reserveSeat, cancelReservation,
   checkIn, checkOut, getCurrentReservation, checkTimeout } from '@/api/seats'
 import { SEAT_STATUS } from '@/utils/seatUtils'
@@ -24,20 +25,30 @@ const mutations = {
     state.totalFloors = totalFloors
   },
   SET_FLOOR_SEATS(state, { floorNumber, seats }) {
-    state.floors[floorNumber] = seats
+    // 字段规格化：后端 /seats/status 返回的是 number，统一补出 seatNumber，
+    // 保证 UPDATE_SEAT 与各 getter 的匹配口径一致
+    const normalized = (seats || []).map(seat => ({
+      ...seat,
+      seatNumber: seat.seatNumber !== undefined ? seat.seatNumber : seat.number
+    }))
+    // Vue 2 响应式边界：向响应式对象添加新属性必须用 Vue.set，
+    // 直接赋值不会触发视图更新（首载不显示、切层后才出现的根因）
+    Vue.set(state.floors, floorNumber, normalized)
   },
   UPDATE_SEAT(state, { floorNumber, seatNumber, updates }) {
-    if (!state.floors[floorNumber]) return
+    const seats = state.floors[floorNumber]
+    if (!seats) return
 
-    const seatIndex = state.floors[floorNumber].findIndex(
-      seat => seat.seatNumber === seatNumber
+    const seatIndex = seats.findIndex(
+      seat => Number(seat.seatNumber) === Number(seatNumber)
     )
 
     if (seatIndex !== -1) {
-      state.floors[floorNumber][seatIndex] = {
-        ...state.floors[floorNumber][seatIndex],
+      // Vue 2 响应式边界：数组下标赋值不触发视图更新，必须用 Vue.set 替换
+      Vue.set(seats, seatIndex, {
+        ...seats[seatIndex],
         ...updates
-      }
+      })
     }
   },
   SET_ACTIVE_RESERVATION(state, reservation) {
