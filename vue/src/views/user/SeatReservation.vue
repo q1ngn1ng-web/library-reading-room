@@ -877,68 +877,124 @@ export default {
 
 <style scoped>
 .seat-reservation-container {
-  padding: 20px;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 20px 24px;
 }
 
+/* 楼层切换：分段胶囊样式 */
 .floor-controls {
   margin-bottom: 20px;
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+  background: #fff;
+  border-radius: 24px;
+  padding: 8px 12px;
+  box-shadow: var(--rr-shadow);
+  width: fit-content;
+}
+
+.floor-controls .el-button {
+  border: none;
+  border-radius: 18px;
+  padding: 9px 20px;
+  background: transparent;
+  color: var(--rr-text-sub);
+  font-weight: 600;
+}
+
+.floor-controls .el-button--info {
+  background: transparent;
+  color: var(--rr-text-sub);
+}
+
+.floor-controls .el-button--info:hover,
+.floor-controls .el-button--info:focus {
+  background: #f2f6f4;
+  color: var(--rr-primary);
+}
+
+.floor-controls .el-button--primary {
+  background: var(--rr-primary);
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(47, 111, 79, 0.3);
+}
+
+.floor-controls .el-button--primary:hover,
+.floor-controls .el-button--primary:focus {
+  background: var(--rr-primary-light);
 }
 
 .seat-map-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
+}
+
+.seat-map-header h2 {
+  margin: 0;
+  font-size: 20px;
+  color: var(--rr-text);
+  padding-left: 12px;
+  border-left: 4px solid var(--rr-primary);
+  line-height: 1.3;
 }
 
 .seat-legend {
   display: flex;
   gap: 15px;
+  background: #fff;
+  border-radius: 20px;
+  padding: 6px 14px;
+  box-shadow: var(--rr-shadow);
 }
 
 .legend-item {
   display: flex;
   align-items: center;
   margin-right: 10px;
+  font-size: 13px;
+  color: var(--rr-text-sub);
 }
 
 .seat-icon {
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
   margin-right: 5px;
 }
 
 .seat-map {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
-  gap: 15px;
-  margin-top: 20px;
-  padding: 20px;
-  background-color: #f5f7fa;
-  border-radius: 8px;
+  gap: 16px;
+  margin-top: 0;
+  padding: 24px;
+  background-color: #fff;
+  border-radius: var(--rr-radius);
+  box-shadow: var(--rr-shadow);
+  min-height: 240px;
 }
 
 .seat {
   position: relative;
   width: 80px;
   height: 80px;
-  border-radius: 8px;
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.3s;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  transition: all 0.25s ease;
+  box-shadow: 0 2px 6px rgba(31, 56, 46, 0.12);
   font-weight: bold;
 }
 
 .seat:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+  transform: translateY(-4px);
+  box-shadow: 0 8px 16px rgba(31, 56, 46, 0.18);
 }
 
 .seat:before {
@@ -956,26 +1012,38 @@ export default {
 .seat-number {
   font-weight: bold;
   font-size: 16px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
 }
 
 .seat-available {
-  background-color: #67C23A;
+  background: linear-gradient(145deg, #6fbf73, #4f9e58);
   color: white;
 }
 
 .seat-reserved {
-  background-color: #E6A23C;
+  background: linear-gradient(145deg, #f0b352, #dd9a34);
   color: white;
 }
 
 .seat-occupied {
-  background-color: #409EFF;
+  background: linear-gradient(145deg, #8a97a8, #6b7a8d);
   color: white;
 }
 
 .seat-maintenance {
-  background-color: #F56C6C;
-  color: white;
+  background: repeating-linear-gradient(
+    45deg,
+    #c9cdd4,
+    #c9cdd4 8px,
+    #b4b9c2 8px,
+    #b4b9c2 16px
+  );
+  color: #5a5f68;
+}
+
+.seat-maintenance:hover {
+  cursor: not-allowed;
+  transform: none;
 }
 
 .seat-detail {
@@ -1035,12 +1103,21 @@ export default {
 .history-header h3 {
   margin: 0;
   font-size: 16px;
-  color: #303133;
+  color: var(--rr-text);
+  padding-left: 10px;
+  border-left: 3px solid var(--rr-primary);
+  line-height: 1.3;
 }
 
 .history-item {
-  padding: 10px 4px;
-  border-bottom: 1px solid #f0f0f0;
+  padding: 10px 8px;
+  border-bottom: 1px solid #f0f2f4;
+  border-radius: 8px;
+  transition: background 0.2s;
+}
+
+.history-item:hover {
+  background: #f7faf8;
 }
 
 .history-item:last-child {

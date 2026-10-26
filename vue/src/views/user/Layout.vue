@@ -201,27 +201,73 @@ export default {
   height: 100vh;
 }
 .el-header {
-  background-color: #409EFF;
-  color: white;
+  background-color: #fff;
+  color: var(--rr-text);
   line-height: 60px;
+  border-bottom: 1px solid #ebeef2;
+  box-shadow: 0 1px 4px rgba(31, 56, 46, 0.04);
+  z-index: 5;
 }
 .header-content {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0 20px;
+  padding: 0 24px;
+}
+.logo {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--rr-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.logo::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 22px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, var(--rr-primary-light), var(--rr-primary));
 }
 .user-info {
-  color: white;
+  color: var(--rr-text);
+  display: flex;
+  align-items: center;
 }
 .el-dropdown-link {
-  color: white;
+  color: var(--rr-text);
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .el-aside {
-  background-color: #545c64;
+  background-color: #fff;
+  border-right: 1px solid #ebeef2;
+  padding-top: 12px;
 }
 .el-menu {
   border-right: none;
+  background: transparent;
+}
+.el-menu-item {
+  height: 48px;
+  line-height: 48px;
+  margin: 4px 10px;
+  border-radius: 10px;
+  color: var(--rr-text);
+}
+.el-menu-item:hover {
+  background-color: #f2f6f4;
+}
+.el-menu-item.is-active {
+  background-color: var(--rr-primary-bg);
+  color: var(--rr-primary);
+  font-weight: 600;
+}
+.el-main {
+  background-color: var(--rr-bg);
+  padding: 20px;
 }
 </style>
