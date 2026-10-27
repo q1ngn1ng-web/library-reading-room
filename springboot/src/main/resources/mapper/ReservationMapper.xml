@@ -2,8 +2,13 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.example.dao.ReservationDao">
     <!-- Complex query to find reservations by search criteria -->
+    <!-- 显式列别名（项目未开驼峰映射，select r.* 会导致实体字段为 null） -->
     <select id="findBySearch" resultType="com.example.entity.Reservation" parameterType="com.example.entity.Params">
-        select r.*, u.username as userName from reservation r
+        select r.id, r.user_id as userId, r.seat_id as seatId, r.start_time as startTime,
+               r.end_time as endTime, r.timeout_at as timeoutAt,
+               r.real_start_time as realStartTime, r.real_end_time as realEndTime,
+               r.status, u.username as userName
+        from reservation r
         left join user u on r.user_id = u.id
         <where>
             <if test="params != null and params.userId != null">
