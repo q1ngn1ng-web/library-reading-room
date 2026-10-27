@@ -10,6 +10,9 @@ import Register from "@/views/user/Register";
 
 import Person from "@/views/user/Profile.vue";
 import SeatReservation from "@/views/user/SeatReservation.vue";
+import ReservationHistory from "@/views/user/ReservationHistory.vue";
+import NoticeCenter from "@/views/user/NoticeCenter.vue";
+import MyFeedback from "@/views/user/MyFeedback.vue";
 
 import AdminDashboard from "@/views/admin/Dashboard";
 import Notice from "@/views/admin/Notice";
@@ -36,6 +39,10 @@ const routes = [
       { path: 'person', component: Person },
       // 座位预约
       { path: 'seat-reservation', component: SeatReservation },
+      // 预约记录 / 公告中心 / 我的举报
+      { path: 'history', component: ReservationHistory },
+      { path: 'notices', component: NoticeCenter },
+      { path: 'my-feedback', component: MyFeedback },
     ]
   },
   { path: '/admin', component: AdminDashboard },

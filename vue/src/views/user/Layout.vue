@@ -39,6 +39,22 @@
             <i class="el-icon-chat-dot-round"></i>
             <span slot="title">聊天室</span>
           </el-menu-item>
+          <el-menu-item index="history">
+            <i class="el-icon-document"></i>
+            <span slot="title">预约记录</span>
+          </el-menu-item>
+          <el-menu-item index="notices">
+            <i class="el-icon-bell"></i>
+            <span slot="title">公告中心</span>
+          </el-menu-item>
+          <el-menu-item index="my-feedback">
+            <i class="el-icon-warning-outline"></i>
+            <span slot="title">我的举报</span>
+          </el-menu-item>
+          <el-menu-item index="person">
+            <i class="el-icon-user"></i>
+            <span slot="title">个人信息</span>
+          </el-menu-item>
         </el-menu>
       </el-aside>
 
@@ -96,10 +112,16 @@ export default {
     const path = this.$route.path;
     if (path.includes('chat-room')) {
       this.activeMenu = 'chat-rooms';
-    } else if (path.includes('chat-rooms')) {
-      this.activeMenu = 'chat-rooms';
     } else if (path.includes('seat-reservation')) {
       this.activeMenu = 'seat-reservation';
+    } else if (path.includes('history')) {
+      this.activeMenu = 'history';
+    } else if (path.includes('notices')) {
+      this.activeMenu = 'notices';
+    } else if (path.includes('my-feedback')) {
+      this.activeMenu = 'my-feedback';
+    } else if (path.includes('person')) {
+      this.activeMenu = 'person';
     } else {
       this.activeMenu = 'home';
     }
@@ -131,6 +153,18 @@ export default {
         case 'chat-rooms':
           this.$router.push('/chat-rooms')
           break
+        case 'history':
+          this.$router.push('/history')
+          break
+        case 'notices':
+          this.$router.push('/notices')
+          break
+        case 'my-feedback':
+          this.$router.push('/my-feedback')
+          break
+        case 'person':
+          this.$router.push('/person')
+          break
         case 'notice':
           this.$router.push('/notice')
           break
@@ -139,7 +173,9 @@ export default {
     handleCommand(command) {
       switch(command) {
         case 'person':
-          this.currentView = 'Person'
+          // 与侧边栏"个人信息"统一走路由，保证菜单高亮一致
+          this.currentView = 'router'
+          this.$router.push('/person')
           break
         case 'password':
           this.currentView = 'password'
@@ -184,6 +220,14 @@ export default {
         this.activeMenu = 'chat-rooms';
       } else if (to.path.includes('seat-reservation')) {
         this.activeMenu = 'seat-reservation';
+      } else if (to.path.includes('history')) {
+        this.activeMenu = 'history';
+      } else if (to.path.includes('notices')) {
+        this.activeMenu = 'notices';
+      } else if (to.path.includes('my-feedback')) {
+        this.activeMenu = 'my-feedback';
+      } else if (to.path.includes('person')) {
+        this.activeMenu = 'person';
       } else if (to.path === '/' || to.path === '') {
         this.activeMenu = 'home';
       }
