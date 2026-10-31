@@ -13,6 +13,7 @@ import com.example.entity.User;
 import com.example.entity.Reservation;
 import com.example.entity.ReservationStatus;
 import com.example.service.AdminService;
+import com.example.service.AssistantService;
 import com.example.service.ChatMessageService;
 import com.example.service.ChatRoomService;
 import com.example.dao.ReservationDao;
@@ -53,6 +54,13 @@ public class WebSocketServer implements InitializingBean {
     /**
      * 记录当前在线连接数（保留全局会话管理，用于系统消息广播）
      */
+    private static final java.util.concurrent.ExecutorService threadPool =
+            java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
+                Thread t = new Thread(r, "assistant-worker");
+                t.setDaemon(true);
+                return t;
+            });
+
     public static final Map<String, Session> sessionMap = new ConcurrentHashMap<>();
     public static final Map<String, Object> userMap = new ConcurrentHashMap<>();
 
@@ -75,7 +83,11 @@ public class WebSocketServer implements InitializingBean {
     @Resource
     private UserDao userDao;
 
+    @Resource
+    private AssistantService assistantService;
+
     static ChatMessageService staticChatMessageService;
+    static AssistantService staticAssistantService;
     static ChatRoomService staticChatRoomService;
     static AdminService staticAdminService;
     static ReservationDao staticReservationDao;
@@ -237,6 +249,12 @@ public class WebSocketServer implements InitializingBean {
                     return;
                 }
 
+                // @助手 触发 LLM 助手：异步生成回复（避免阻塞 WS 线程），广播并落库
+                if (content != null && content.startsWith(AssistantService.TRIGGER)) {
+                    handleAssistantMessage(roomId, userDict, content);
+                    return;
+                }
+
                 ChatMessage chatMessage = new ChatMessage();
                 chatMessage.setRoomId(roomId);
                 chatMessage.setContent(content);
@@ -270,6 +288,53 @@ public class WebSocketServer implements InitializingBean {
         } catch (Exception e) {
             log.error("处理消息失败: {}", e.getMessage(), e);
         }
+    }
+
+    /**
+     * 处理 @助手 消息：限频 → 线程池异步生成回复 → 构造助手消息广播并落库。
+     * 助手身份 user_id=0（迁移预置的 [assistant] 账号，满足 chat_message 外键）。
+     */
+    private void handleAssistantMessage(Integer roomId, Dict userDict, String content) {
+        Integer userId = Integer.parseInt(userDict.getStr("userId"));
+        String question = content.substring(AssistantService.TRIGGER.length()).trim();
+
+        if (!staticAssistantService.isEnabled()) {
+            sendRoomMessage(roomId, JSONUtil.toJsonStr(Dict.create()
+                    .set("type", "message").set("userId", 0).set("name", "[助手]")
+                    .set("avatar", "assistant.png").set("isAnonymous", false)
+                    .set("content", "助手暂未启用（未配置 LLM_API_KEY），可先到座位预约页查看实时空座。")));
+            return;
+        }
+        if (!staticAssistantService.tryAcquireQuota(userId)) {
+            sendRoomMessage(roomId, JSONUtil.toJsonStr(Dict.create()
+                    .set("type", "message").set("userId", 0).set("name", "[助手]")
+                    .set("avatar", "assistant.png").set("isAnonymous", false)
+                    .set("content", "提问太频繁啦，一分钟后再问我一次。")));
+            return;
+        }
+        final String q = question.isEmpty() ? "你能做什么？" : question;
+        threadPool.submit(() -> {
+            try {
+                String reply = staticAssistantService.answer(userId, q);
+                if (reply == null) reply = "助手暂未启用。";
+                ChatMessage msg = new ChatMessage();
+                msg.setRoomId(roomId);
+                msg.setUserId(0);
+                msg.setName("[助手]");
+                msg.setAvatar("assistant.png");
+                msg.setContent(reply);
+                msg.setType("assistant");
+                msg.setIsAnonymous(false);
+                msg.setTime(DateUtil.now());
+                ChatMessage saved = staticChatMessageService.add(msg);
+                sendRoomMessage(roomId, JSONUtil.toJsonStr(Dict.create()
+                        .set("type", "message").set("id", saved.getId()).set("roomId", roomId)
+                        .set("userId", 0).set("name", "[助手]").set("avatar", "assistant.png")
+                        .set("content", reply).set("time", saved.getTime()).set("isAnonymous", false)));
+            } catch (Exception e) {
+                log.error("助手回复生成失败: roomId={}, q={}", roomId, q, e);
+            }
+        });
     }
 
     @OnError
@@ -417,6 +482,7 @@ public class WebSocketServer implements InitializingBean {
         staticAdminService = adminService;
         staticReservationDao = reservationDao;
         staticUserDao = userDao;
+        staticAssistantService = assistantService;
         log.info("WebSocketServer初始化完成，静态服务对象已注入");
     }
 }

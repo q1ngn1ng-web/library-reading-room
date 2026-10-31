@@ -6,6 +6,9 @@ import com.example.common.JwtTokenUtils;
 import com.example.common.Result;
 import com.example.common.WebSocketServer;
 import com.example.dao.FeedbackDao;
+import com.example.dao.UserDao;
+import com.example.entity.User;
+import com.example.service.MailService;
 import com.example.entity.Feedback;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
@@ -35,6 +38,12 @@ public class FeedbackController {
 
     @Resource
     private StringRedisTemplate stringRedisTemplate;
+
+    @Resource
+    private MailService mailService;
+
+    @Resource
+    private UserDao userDao;
 
     /** 读者提交举报 */
     @PostMapping("/feedback")
@@ -140,6 +149,19 @@ public class FeedbackController {
         upd.setHandledBy((Integer) request.getAttribute("userId"));
         upd.setHandledAt(new Date());
         feedbackDao.updateByPrimaryKeySelective(upd);
+
+        // 通知举报人（已绑定邮箱且非匿名；SMTP 未配置时静默跳过，见 MailService 降级设计）
+        try {
+            if (exist.getReporterId() != null && !Boolean.TRUE.equals(exist.getIsAnonymous())) {
+                User reporter = userDao.selectByPrimaryKey(exist.getReporterId());
+                if (reporter != null && StrUtil.isNotBlank(reporter.getEmail())) {
+                    mailService.sendReportHandled(reporter.getEmail(),
+                            body.getStatus() == 1 ? "已处理" : "已驳回", body.getHandleNote());
+                }
+            }
+        } catch (Exception mailEx) {
+            log.warn("举报处理通知邮件流程异常（不影响处理结果）: {}", mailEx.getMessage());
+        }
         return Result.success("处理完成");
     }
 }

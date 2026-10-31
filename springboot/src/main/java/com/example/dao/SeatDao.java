@@ -33,4 +33,16 @@ public interface SeatDao extends Mapper<Seat> {
 
     @Update("update seat set status = #{status} where room_id = #{roomId}")
     void batchUpdateSeatStatus(@Param("roomId") Integer roomId, @Param("status") Integer status);
+
+    /** 按属性查某层空座（features 逗号分隔存储，LIKE 匹配单个标记） */
+    @Select("select * from seat where room_id = #{roomId} and status = 0 " +
+            "and features like concat('%', #{feature}, '%') order by number limit 10")
+    List<Seat> findByFeature(@Param("roomId") Integer roomId, @Param("feature") String feature);
+
+    /** "安静座"：某层空座中，相邻座位（number±1）均非占用态的座位（规则判断，不依赖模型） */
+    @Select("select s.* from seat s where s.room_id = #{roomId} and s.status = 0 " +
+            "and not exists (select 1 from seat n where n.room_id = s.room_id " +
+            "and n.number in (s.number - 1, s.number + 1) and n.status in (1, 2)) " +
+            "order by s.number limit 10")
+    List<Seat> findQuietSeats(@Param("roomId") Integer roomId);
 }

@@ -79,13 +79,18 @@ npm run serve        # 默认 http://localhost:8080
 
 本项目正在持续重构加固，当前已知的技术债（也是接下来的迭代计划）：
 
-- [x] **安全加固**（2026-10 `security-hardening` 变更完成）：密码 BCrypt 哈希存储（启动时自动迁移存量明文）；JWT 改独立服务端密钥（`JWT_SECRET` 环境变量，未配置拒绝启动）；WebSocket 握手改 token 鉴权，身份/角色/昵称/头像全部服务端反查，消除 URL 参数伪造
-- [ ] **并发修复**：座位预约接口存在 check-then-act 竞态（并发下同一座位可被重复预约），计划引入 Redis 分布式锁 + 数据库乐观锁
-- [ ] **Redis 引入**：验证码、登录态缓存、座位状态缓存、聊天室在线人数
+- [x] **安全加固**（`security-hardening`）：密码 BCrypt 哈希存储（启动迁移器处理存量明文）；JWT 独立服务端密钥（未配置拒绝启动）；WS 握手 token 鉴权 + 服务端身份反查
+- [x] **并发修复与 Redis 引入**（`reservation-integrity-redis`）：条件更新防超卖、预约终态保证（双扫描定时兜底）、验证码 TTL 一次性消费、用户缓存+写路径失效
+- [x] **违规举报闭环**（`feedback-report`）：匿名举报 → Redis 限频防滥用 → WS 实时推送管理员 → 处理/驳回 → "我的举报"页回告
+- [x] **测试与压测**（`test-ci-hardening`）：25 个单元测试 + GitHub Actions CI + 阶梯压测（1000 并发零超卖、542 req/s）
+- [x] **业务功能扩展**（2026-10-31）：用户端侧边栏扩展（预约记录/公告中心/我的举报）、违规治理闭环、VL 摘要提速（导入 17.1→2.8 分钟，详见 shopkeeper 报告）
+- [x] **AI 助手一期**（`llm-assistant`）：聊天室 @助手 查空座/靠窗/安静座/公告——LLM 只做意图解析，座位判断全走规则（quiet=邻座无人、features=靠窗）；`LLM_API_KEY` 未配置时自动下线（真实调用验收待 key，代约为二期）
+- [x] **邮箱通知一期**（`email-notify`）：用户绑定邮箱（`PUT /user/email`）+ 举报处理结果邮件通知；`MAIL_*` 未配置时静默降级（真实发信验收待 SMTP 凭据，绑定 UI 二期）
+- [x] **生产部署与架构治理**：Nginx 同源反代（含 WS Upgrade）、后端仅内网监听、systemd 守护、密钥环境变量注入
 - [ ] **RabbitMQ**：预约/签到/退座事件异步化，替代同步广播
-- [ ] **测试与压测**：预约全流程单元测试 + JMeter 并发压测报告
-- [ ] **部署工程化**：Dockerfile + docker-compose（MySQL/Redis/后端/Nginx）、GitHub Actions CI
-- [ ] **AI 助手**：聊天室接入 LLM，支持自然语言查座/约座（Spring AI + Function Calling）
+- [ ] **部署工程化**：Dockerfile + docker-compose（MySQL/Redis/后端/Nginx）
+- [ ] **越权矩阵收口**（`access-control`）：预约操作归属校验 + 管理写接口角色矩阵（proposal 已在档）
+- [ ] **占座举报限时释放**（`report-release`）：proposal 已在档
 
 ## 历史说明
 

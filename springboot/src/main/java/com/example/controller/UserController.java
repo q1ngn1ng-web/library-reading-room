@@ -124,4 +124,22 @@ public class UserController {
         String newPassword = userService.resetPassword(id);
         return Result.success(newPassword);
     }
+
+    /** 绑定通知邮箱（服务端格式校验；更新后用户缓存失效由 update 内处理） */
+    @PutMapping("/email")
+    public Result updateEmail(@RequestBody User body, HttpServletRequest request) {
+        Integer userId = (Integer) request.getAttribute("userId");
+        if (userId == null) {
+            return Result.error("未登录或会话已过期");
+        }
+        String email = body == null ? null : body.getEmail();
+        if (email == null || !email.matches("^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$")) {
+            return Result.error("邮箱格式不正确");
+        }
+        User upd = new User();
+        upd.setId(userId);
+        upd.setEmail(email.trim());
+        userService.update(upd);
+        return Result.success("邮箱绑定成功");
+    }
 }

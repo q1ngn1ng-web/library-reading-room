@@ -31,6 +31,10 @@ public class User {
     private String role;
     @Column(name = "avatar")
     private String avatar;
+
+    // 绑定邮箱（举报处理结果等通知渠道，可空）
+    @Column(name = "email")
+    private String email;
     @Transient
     private String token;
     @Transient
