@@ -102,7 +102,8 @@ public class AssistantService {
         JSONObject body = JSONUtil.createObj()
                 .set("model", model)
                 .set("temperature", 0.1)
-                .set("max_tokens", 120)
+                // 推理型模型（deepseek-v4.1 等）会先消耗思考 token，上限需给足
+                .set("max_tokens", Integer.parseInt(System.getenv().getOrDefault("LLM_MAX_TOKENS", "600")))
                 .set("messages", cn.hutool.json.JSONUtil.createArray()
                         .put(JSONUtil.createObj().set("role", "user").set("content", prompt)));
 
