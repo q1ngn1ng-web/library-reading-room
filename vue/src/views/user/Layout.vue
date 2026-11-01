@@ -51,6 +51,10 @@
             <i class="el-icon-warning-outline"></i>
             <span slot="title">我的举报</span>
           </el-menu-item>
+          <el-menu-item index="assistant">
+            <i class="el-icon-magic-stick"></i>
+            <span slot="title">AI 助手</span>
+          </el-menu-item>
           <el-menu-item index="person">
             <i class="el-icon-user"></i>
             <span slot="title">个人信息</span>
@@ -122,6 +126,8 @@ export default {
       this.activeMenu = 'my-feedback';
     } else if (path.includes('person')) {
       this.activeMenu = 'person';
+    } else if (path.includes('assistant')) {
+      this.activeMenu = 'assistant';
     } else {
       this.activeMenu = 'home';
     }
@@ -161,6 +167,9 @@ export default {
           break
         case 'my-feedback':
           this.$router.push('/my-feedback')
+          break
+        case 'assistant':
+          this.$router.push('/assistant')
           break
         case 'person':
           this.$router.push('/person')
@@ -228,6 +237,8 @@ export default {
         this.activeMenu = 'my-feedback';
       } else if (to.path.includes('person')) {
         this.activeMenu = 'person';
+      } else if (to.path.includes('assistant')) {
+        this.activeMenu = 'assistant';
       } else if (to.path === '/' || to.path === '') {
         this.activeMenu = 'home';
       }

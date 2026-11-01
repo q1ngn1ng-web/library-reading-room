@@ -1,34 +1,5 @@
 <template>
   <div class="seat-reservation-container">
-    <div class="seat-page-layout">
-    <!-- 左栏：我的预约记录 -->
-    <aside class="history-panel">
-      <div class="history-header">
-        <h3>我的预约记录</h3>
-        <el-button type="text" size="mini" icon="el-icon-refresh" @click="loadHistory">刷新</el-button>
-      </div>
-      <div v-loading="historyLoading" class="history-list">
-        <div v-if="!historyLoading && historyList.length === 0" class="history-empty">
-          暂无预约记录，选一个座位开始自习吧
-        </div>
-        <div v-for="item in historyList" :key="item.id" class="history-item">
-          <div class="history-item-top">
-            <span class="history-title">{{ formatHistoryDate(item.startTime) }}</span>
-            <el-tag size="mini" :type="historyTagType(item.status)">{{ historyStatusText(item.status) }}</el-tag>
-          </div>
-          <div class="history-item-sub">
-            {{ formatHistoryTime(item.startTime) }}
-            <template v-if="item.endTime"> - {{ formatHistoryTime(item.endTime) }}</template>
-            <span v-if="item.realStartTime">· 签到 {{ formatHistoryTime(item.realStartTime) }}</span>
-            <span v-if="item.realEndTime">· 退座 {{ formatHistoryTime(item.realEndTime) }}</span>
-          </div>
-        </div>
-        <div v-if="historyTotal > historyList.length" class="history-more">
-          <el-button type="text" size="mini" :loading="historyLoading" @click="loadMoreHistory">加载更多</el-button>
-        </div>
-      </div>
-    </aside>
-
     <!-- 右栏：楼层切换与座位图 -->
     <div class="seat-page-main">
     <!-- 楼层切换控制 -->
@@ -128,8 +99,6 @@
       >
         <div class="seat-number">{{ seat.seatNumber || seat.number }}</div>
       </div>
-    </div>
-    </div>
     </div>
 
     <!-- 座位详情对话框 -->
@@ -239,17 +208,12 @@ import { mapState, mapGetters, mapActions } from 'vuex'
 import { getStatusText, getStatusTagType, getSeatClass, isSeatAvailable, SEAT_STATUS } from '@/utils/seatUtils'
 import { combineDateTime, validateTimeRange, formatDateTime, getCurrentDateString } from '@/utils/dateUtils'
 import { RESERVATION_STATUS, getReservationStatusText, getReservationStatusTagType } from '@/utils/reservationUtils'
-import { getReservationHistory } from '@/api/seats'
 
 export default {
   name: 'SeatReservation',
   data() {
     return {
       loading: false,
-      historyList: [],
-      historyTotal: 0,
-      historyPage: 1,
-      historyLoading: false,
       showReservationDialog: false,
       showSeatDetailDialog: false,
       submitting: false,
@@ -460,8 +424,6 @@ export default {
 
       // 获取座位信息
       await this.fetchFloorSeats(this.currentFloor)
-      // 加载预约历史
-      this.loadHistory()
       // 启动超时检查
       this.startTimeoutChecker()
     } catch (error) {
@@ -634,7 +596,6 @@ export default {
           this.showReservationDialog = false
           // 刷新座位数据
           this.fetchFloorSeats(this.currentFloor)
-          this.loadHistory()
         } else {
           this.$message.error(result.message || '预约失败')
         }
@@ -673,7 +634,6 @@ export default {
             this.$message.success('预约已取消')
             // 刷新座位数据
             this.fetchFloorSeats(this.currentFloor)
-            this.loadHistory()
           } else {
             this.$message.error(result.message || '取消预约失败')
           }
@@ -692,7 +652,6 @@ export default {
           this.$message.success('签到成功')
           // 刷新座位数据
           this.fetchFloorSeats(this.currentFloor)
-          this.loadHistory()
         } else {
           this.$message.error(result.message || '签到失败')
         }
@@ -715,7 +674,6 @@ export default {
             this.$message.success('已退座')
             // 刷新座位数据
             this.fetchFloorSeats(this.currentFloor)
-            this.loadHistory()
           } else {
             this.$message.error(result.message || '退座失败')
           }
@@ -723,54 +681,6 @@ export default {
       } catch (error) {
         console.error('退座失败:', error)
         this.$message.error('退座失败，请重试')
-      }
-    },
-
-    // ===== 预约历史侧栏 =====
-    // 状态文案/标签对齐后端 ReservationStatus 枚举（1成功/3超时/4取消/5已签到/6完成/7作废）
-    historyStatusText(status) {
-      const map = { 1: '预约中', 2: '失败', 3: '已超时', 4: '已取消', 5: '使用中', 6: '已完成', 7: '已作废' }
-      return map[Number(status)] || '未知'
-    },
-    historyTagType(status) {
-      const map = { 1: 'primary', 2: 'info', 3: 'warning', 4: 'info', 5: 'success', 6: 'success', 7: 'info' }
-      return map[Number(status)] || 'info'
-    },
-    formatHistoryDate(ts) {
-      return ts ? String(ts).slice(0, 10) : '-'
-    },
-    formatHistoryTime(ts) {
-      return ts ? String(ts).slice(11, 16) : '-'
-    },
-    async loadHistory() {
-      this.historyLoading = true
-      try {
-        const res = await getReservationHistory({ page: 1, size: 10 })
-        if (res.code === '0' && res.data) {
-          this.historyList = res.data.list || []
-          this.historyTotal = res.data.total || 0
-          this.historyPage = 1
-        }
-      } catch (error) {
-        // 历史记录加载失败不阻塞主流程
-      } finally {
-        this.historyLoading = false
-      }
-    },
-    async loadMoreHistory() {
-      this.historyLoading = true
-      try {
-        const next = this.historyPage + 1
-        const res = await getReservationHistory({ page: next, size: 10 })
-        if (res.code === '0' && res.data) {
-          this.historyList = this.historyList.concat(res.data.list || [])
-          this.historyTotal = res.data.total || 0
-          this.historyPage = next
-        }
-      } catch (error) {
-        // 历史记录加载失败不阻塞主流程
-      } finally {
-        this.historyLoading = false
       }
     },
 
@@ -1069,109 +979,18 @@ export default {
   color: #606266;
 }
 
-/* ===== 左右两栏布局：左历史侧栏 + 右座位图 ===== */
-.seat-page-layout {
-  display: flex;
-  gap: 20px;
-  align-items: flex-start;
-}
 
-.seat-page-main {
-  flex: 1;
-  min-width: 0;
-}
 
-.history-panel {
-  flex: 0 0 300px;
-  background-color: #fff;
-  border-radius: 8px;
-  padding: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  position: sticky;
-  top: 20px;
-  max-height: calc(100vh - 60px);
-  overflow-y: auto;
-}
 
-.history-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
 
-.history-header h3 {
-  margin: 0;
-  font-size: 16px;
-  color: var(--rr-text);
-  padding-left: 10px;
-  border-left: 3px solid var(--rr-primary);
-  line-height: 1.3;
-}
 
-.history-item {
-  padding: 10px 8px;
-  border-bottom: 1px solid #f0f2f4;
-  border-radius: 8px;
-  transition: background 0.2s;
-}
 
-.history-item:hover {
-  background: #f7faf8;
-}
 
-.history-item:last-child {
-  border-bottom: none;
-}
 
-.history-item-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
 
-.history-title {
-  font-weight: 600;
-  font-size: 14px;
-  color: #303133;
-}
 
-.history-item-sub {
-  color: #909399;
-  font-size: 12px;
-  margin-top: 4px;
-}
 
-.history-item-sub span {
-  margin-left: 6px;
-}
 
-.history-empty {
-  color: #909399;
-  font-size: 13px;
-  text-align: center;
-  padding: 24px 0;
-}
 
-.history-more {
-  text-align: center;
-  padding-top: 6px;
-}
 
-@media (max-width: 992px) {
-  .seat-page-layout {
-    flex-direction: column;
-  }
-  .history-panel {
-    flex: none;
-    width: 100%;
-    position: static;
-    max-height: none;
-    order: 2;
-  }
-  .seat-page-main {
-    order: 1;
-    width: 100%;
-  }
-}
 </style>

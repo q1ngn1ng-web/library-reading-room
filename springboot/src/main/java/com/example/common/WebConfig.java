@@ -28,6 +28,7 @@ public class WebConfig implements WebMvcConfigurer {
                 .addPathPatterns("/chat/**")
                 .addPathPatterns("/notice/**")
                 .addPathPatterns("/feedback/**")
+                .addPathPatterns("/assistant/**")
                 .excludePathPatterns("/files/**")
                 .excludePathPatterns("/captcha")
                 .excludePathPatterns("/type/upload")

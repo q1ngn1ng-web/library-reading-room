@@ -13,6 +13,7 @@ import SeatReservation from "@/views/user/SeatReservation.vue";
 import ReservationHistory from "@/views/user/ReservationHistory.vue";
 import NoticeCenter from "@/views/user/NoticeCenter.vue";
 import MyFeedback from "@/views/user/MyFeedback.vue";
+import Assistant from "@/views/user/Assistant.vue";
 
 import AdminDashboard from "@/views/admin/Dashboard";
 import Notice from "@/views/admin/Notice";
@@ -43,6 +44,8 @@ const routes = [
       { path: 'history', component: ReservationHistory },
       { path: 'notices', component: NoticeCenter },
       { path: 'my-feedback', component: MyFeedback },
+      // AI 助手
+      { path: 'assistant', component: Assistant },
     ]
   },
   { path: '/admin', component: AdminDashboard },

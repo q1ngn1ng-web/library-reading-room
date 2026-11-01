@@ -124,9 +124,11 @@ export default {
         const params = { page: this.page, size: this.size }
         if (this.statusFilter !== -1) params.status = this.statusFilter
         const res = await getReservationHistory(params)
-        if (res.code === '0' && res.data) {
-          this.list = res.data.list || []
-          this.total = res.data.total || 0
+        // 兼容两种响应形态：裸 PageInfo（无 code 字段，/reservations/history 的实际形态）/ Result 包装
+        const data = res && res.list ? res : (res && res.data)
+        if (data && data.list) {
+          this.list = data.list || []
+          this.total = data.total || 0
         }
       } finally {
         this.loading = false
@@ -140,8 +142,9 @@ export default {
       this.statsLoading = true
       try {
         const res = await getReservationHistory({ page: 1, size: 100 })
-        if (res.code === '0' && res.data) {
-          const items = res.data.list || []
+        const statsData = res && res.list ? res : (res && res.data)
+        if (statsData && statsData.list) {
+          const items = statsData.list || []
           let ms = 0
           items.forEach(item => {
             if (item.realStartTime && item.realEndTime) {
