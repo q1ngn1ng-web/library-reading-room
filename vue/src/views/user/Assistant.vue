@@ -25,8 +25,18 @@
       </div>
 
       <div v-loading="loading" class="answer-area">
-        <div v-if="lastError" class="answer error">{{ lastError }}</div>
-        <div v-else-if="lastAnswer" class="answer">{{ lastAnswer }}</div>
+        <div v-if="lastError" class="answer error">
+          {{ lastError }}
+          <div v-if="lastError.includes('预约')" style="margin-top: 8px;">
+            <el-button type="primary" size="mini" @click="$router.push('/seat-reservation')">去预约</el-button>
+          </div>
+        </div>
+        <div v-else-if="lastAnswer" class="answer">
+          {{ lastAnswer }}
+          <div v-if="goTarget" style="margin-top: 10px;">
+            <el-button type="primary" size="mini" @click="$router.push({ path: '/seat-reservation', query: { floor: goTarget.floor, seat: goTarget.seat } })">去预约 {{ goTarget.floor }} 楼 {{ goTarget.seat }} 号</el-button>
+          </div>
+        </div>
         <div v-else class="answer placeholder">
           我可以帮你查各楼层的空座、靠窗位、电源位和安静座（旁边没人的位置）。
           <br />演示环境里只有 1 楼有真实座位数据，问其他楼层会得到"暂无空座"——那是真实答案，不是坏了。
@@ -52,6 +62,7 @@ export default {
       question: '',
       lastAnswer: '',
       lastError: '',
+      goTarget: null,
       loading: false
     }
   },
@@ -69,6 +80,9 @@ export default {
         const res = await askAssistant(`${this.floor}楼${q}`)
         if (res.code === '0') {
           this.lastAnswer = res.data
+          // 推荐与代约回复含"X 楼 X 号座位"时，提供去预约跳转
+          const m = (res.data || '').match(/(?:推荐|已为你预约)\s*(\d+)\s*楼\s*(\d+)\s*号座位/)
+          this.goTarget = m ? { floor: Number(m[1]), seat: Number(m[2]) } : null
         } else {
           this.lastError = res.msg || '助手暂时无法回答'
         }

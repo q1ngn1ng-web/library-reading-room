@@ -158,13 +158,19 @@
             :picker-options="dateOptions"
           ></el-date-picker>
         </el-form-item>
+        <el-form-item label="预计时长" required>
+          <el-select v-model="reservationForm.duration" style="width: 45%;">
+            <el-option v-for="d in durationOptions" :key="d" :label="d + ' 小时'" :value="d"></el-option>
+          </el-select>
+          <span style="margin-left: 10px; font-size: 12px; color: #909399;">结束时间将随起始时间与时长自动计算</span>
+        </el-form-item>
         <el-form-item label="时间段" required>
           <el-time-select
             v-model="reservationForm.startTime"
             :picker-options="{
-              start: '08:00',
-              step: '00:30',
-              end: '21:30'
+              start: '06:00',
+              step: '00:05',
+              end: '23:00'
             }"
             placeholder="开始时间"
             style="width: 45%;"
@@ -173,9 +179,9 @@
           <el-time-select
             v-model="reservationForm.endTime"
             :picker-options="{
-              start: '08:30',
-              step: '00:30',
-              end: '22:00',
+              start: '06:05',
+              step: '00:05',
+              end: '23:30',
               minTime: reservationForm.startTime
             }"
             placeholder="结束时间"
@@ -226,8 +232,10 @@ export default {
         date: '',  // 初始化为空，将在created钩子中设置
         startTime: '',
         endTime: '',
+        duration: 2,
         remark: ''
       },
+      durationOptions: [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4],
       reservationRules: {
         date: [
           { required: true, message: '请选择预约日期', trigger: 'change' }
@@ -424,6 +432,20 @@ export default {
 
       // 获取座位信息
       await this.fetchFloorSeats(this.currentFloor)
+
+      // AI 助手推荐跳转：?floor=N&seat=M 自动切层并打开该座位详情（booking-duration-ux）
+      const qf = Number(this.$route.query.floor)
+      const qs = Number(this.$route.query.seat)
+      if (qf && qs) {
+        if (qf !== this.currentFloor) {
+          await this.changeFloor(qf)
+          await this.fetchFloorSeats(this.currentFloor)
+        }
+        const target = this.currentFloorSeats.find(
+          x => Number(x.seatNumber || x.number) === qs && x.status === 0
+        )
+        if (target) this.handleSeatClick(target)
+      }
       // 启动超时检查
       this.startTimeoutChecker()
     } catch (error) {
@@ -492,14 +514,13 @@ export default {
 
       // 计算默认开始时间 - 使用当前时间向前取整到半小时
       const now = new Date();
-      const hour = now.getHours();
-      const minute = now.getMinutes() >= 30 ? 30 : 0;
-      const defaultStartTime = `${hour < 10 ? '0' + hour : hour}:${minute === 0 ? '00' : minute}`;
-
-      // 设置默认结束时间（开始时间1小时后）
-      const endHour = minute === 30 ? hour + 1 : hour;
-      const endMinute = minute === 30 ? 0 : 30;
-      const defaultEndTime = `${endHour < 10 ? '0' + endHour : endHour}:${endMinute === 0 ? '00' : endMinute}`;
+      // 起始时间默认=当前时刻（向上取整到 5 分钟，booking-duration-ux）
+      const rounded = new Date(Math.ceil((Date.now() + 60e3) / (5 * 60e3)) * 5 * 60e3);
+      const pad = n => String(n).padStart(2, '0');
+      const defaultStartTime = `${pad(rounded.getHours())}:${pad(rounded.getMinutes())}`;
+      // 结束时间 = 起始 + 预计时长
+      const end = new Date(rounded.getTime() + (this.reservationForm.duration || 2) * 3600e3);
+      const defaultEndTime = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
 
       // 设置预约表单
       this.reservationForm = {
@@ -508,8 +529,9 @@ export default {
         roomId: seat.roomId || seat.room_id,
         seatNumber: seat.seatNumber || seat.number,
         date: this.getCurrentDateString(),
-        startTime: '08:00', // 设置一个默认开始时间
-        endTime: '09:00',   // 设置一个默认结束时间
+        startTime: defaultStartTime,
+        endTime: defaultEndTime,
+        duration: this.reservationForm.duration || 2,
         remark: ''
       }
 
@@ -523,21 +545,18 @@ export default {
 
       // 监听日期变化，当日期改变时重置开始时间
       this.$watch('reservationForm.date', (newDate) => {
-        // 如果选择的是明天，重置为早上8点
         if (newDate !== this.getCurrentDateString()) {
+          // 明天：默认从早上 8 点开始
           this.reservationForm.startTime = '08:00';
-          this.reservationForm.endTime = '09:00';
         } else {
-          // 如果是今天，重置为当前时间后最近的半小时
+          // 今天：从当前时刻起算
           this.reservationForm.startTime = defaultStartTime;
-          this.reservationForm.endTime = defaultEndTime;
         }
-        console.log('日期改变，新时间:', {
-          日期: newDate,
-          开始时间: this.reservationForm.startTime,
-          结束时间: this.reservationForm.endTime
-        });
+        this.recomputeEndTime();
       });
+      // 预计时长 / 起始时间变化 → 结束时间联动（booking-duration-ux）
+      this.$watch('reservationForm.duration', () => this.recomputeEndTime());
+      this.$watch('reservationForm.startTime', () => this.recomputeEndTime());
     },
 
     // 记录时间选择器的焦点事件，用于调试
@@ -559,7 +578,7 @@ export default {
       // 验证所选时间是否在当前时间之后
       const isValid = this.validateReservationTime();
       if (!isValid) {
-        this.$message.warning('预约开始时间必须在当前时间之后');
+        this.$message.warning('预约开始时间不能早于当前时间');
         return;
       }
       if (!this.currentUser || !this.currentUser.id) {
@@ -615,10 +634,25 @@ export default {
 
       reservationDate.setHours(hours, minutes, 0, 0);
 
-      // 预约时间必须至少在当前时间5分钟之后
-      const minReservationTime = new Date(now.getTime() + 5 * 60 * 1000);
+      // 预约开始时间不得早于当前时间（容忍 1 分钟时钟误差）——支持"立即预约立即签到"
+      return reservationDate.getTime() >= now.getTime() - 60 * 1000;
+    },
 
-      return reservationDate > minReservationTime;
+    /** 结束时间 = 起始时间 + 预计时长；跨天钳到当日 23:59（booking-duration-ux） */
+    recomputeEndTime() {
+      const { date, startTime } = this.reservationForm;
+      if (!date || !startTime || !this.duration) return;
+      const start = new Date(`${date} ${startTime}`);
+      if (isNaN(start.getTime())) return;
+      const end = new Date(start.getTime() + this.duration * 3600e3);
+      const dayEnd = new Date(`${date} 23:59`);
+      const pad = n => String(n).padStart(2, '0');
+      if (end > dayEnd) {
+        this.reservationForm.endTime = '23:59';
+        this.$message.warning('学习时长超出当日，结束时间已调整为 23:59');
+      } else {
+        this.reservationForm.endTime = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
+      }
     },
 
     // 取消当前预约
