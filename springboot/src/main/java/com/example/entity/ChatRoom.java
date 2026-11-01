@@ -28,4 +28,8 @@ public class ChatRoom {
 
     @Column(name = "currentUser")
     private Integer currentUser;
+
+    // 每排座位数（座位拓扑规则参数：邻座=同排±1，对面=±row_width），默认 10
+    @Column(name = "row_width")
+    private Integer rowWidth;
 }

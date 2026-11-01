@@ -117,4 +117,23 @@ class UserServiceTest {
         when(userDao.selectByPrimaryKey(1)).thenReturn(dbUser("123456")); // 明文兜底分支
         assertTrue(userService.checkOldPassword(1, "123456"));
     }
+    @Test
+    void update_rejects_invalid_phone() {
+        User u = new User();
+        u.setId(1);
+        u.setPhone("12345");
+        CustomException e = assertThrows(CustomException.class, () -> userService.update(u));
+        assertTrue(e.getMsg().contains("11 位"), e.getMsg());
+        verify(userDao, never()).updateByPrimaryKeySelective(any());
+    }
+
+    @Test
+    void update_accepts_valid_phone() {
+        User u = new User();
+        u.setId(1);
+        u.setPhone("13800138000");
+        userService.update(u);
+        verify(userDao).updateByPrimaryKeySelective(u);
+    }
+
 }

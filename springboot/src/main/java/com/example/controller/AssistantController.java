@@ -2,9 +2,6 @@ package com.example.controller;
 
 import cn.hutool.core.util.StrUtil;
 import com.example.common.Result;
-import com.example.dao.ReservationDao;
-import com.example.entity.Reservation;
-import com.example.entity.ReservationStatus;
 import com.example.service.AssistantService;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,9 +24,6 @@ public class AssistantController {
     @Resource
     private AssistantService assistantService;
 
-    @Resource
-    private ReservationDao reservationDao;
-
     @PostMapping("/ask")
     public Result ask(@RequestBody Map<String, String> body, HttpServletRequest request) {
         Integer userId = (Integer) request.getAttribute("userId");
@@ -46,14 +40,8 @@ public class AssistantController {
         if (question.length() > 100) {
             return Result.error("问题太长了，请精简到 100 字以内");
         }
-        // 联动准入：当前有效预约（SUCCESS 未过签到时限，或 CHECKED_IN）
-        Reservation cur = reservationDao.findCurrentByUserId(userId);
-        boolean valid = cur != null && (cur.getStatus() == ReservationStatus.CHECKED_IN.getCode()
-                || (cur.getStatus() == ReservationStatus.SUCCESS.getCode()
-                    && cur.getTimeoutAt() != null && new Date().before(cur.getTimeoutAt())));
-        if (!valid) {
-            return Result.error("AI 助手仅对在馆读者开放：请先完成座位预约");
-        }
+        // 准入策略（assistant-v2）：页面对全体登录用户开放——查座/代约的主体恰是未预约的人；
+        // 防滥用=登录态 + 限频。聊天室内 @助手 维持联动准入（聊天室自身准入即防线）。
         if (!assistantService.tryAcquireQuota(userId)) {
             return Result.error("提问太频繁啦，一分钟后再试");
         }

@@ -1,6 +1,9 @@
 package com.example.service;
 
+import com.example.dao.ChatRoomDao;
+import com.example.dao.ReservationDao;
 import com.example.dao.SeatDao;
+import com.example.service.NoticeService;
 import com.example.entity.Seat;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +33,15 @@ class AssistantServiceTest {
     private NoticeService noticeService;
 
     @Mock
+    private ChatRoomDao chatRoomDao;
+
+    @Mock
+    private ReservationDao reservationDao;
+
+    @Mock
+    private ReservationService reservationService;
+
+    @Mock
     private StringRedisTemplate stringRedisTemplate;
 
     @Mock
@@ -43,6 +55,9 @@ class AssistantServiceTest {
         set("seatDao", seatDao);
         set("noticeService", noticeService);
         set("stringRedisTemplate", stringRedisTemplate);
+        set("chatRoomDao", chatRoomDao);
+        set("reservationDao", reservationDao);
+        set("reservationService", reservationService);
         set("apiKey", "test-key");
         set("baseUrl", "http://localhost:9");
         set("model", "test-model");
@@ -93,10 +108,43 @@ class AssistantServiceTest {
 
     @Test
     void query_quiet_routes_to_rule_query() throws Exception {
-        when(seatDao.findQuietSeats(5)).thenReturn(Collections.singletonList(seat(12, 0)));
+        when(seatDao.findQuietSeats(eq(5), anyInt())).thenReturn(Collections.singletonList(seat(12, 0)));
         String reply = service.answerViaIntent(1, "{\"intent\":\"QUERY_QUIET\",\"floor\":5}");
         assertTrue(reply.contains("12"), reply);
-        verify(seatDao).findQuietSeats(5);
+        verify(seatDao).findQuietSeats(eq(5), anyInt());
+    }
+
+    @Test
+    void reserve_without_number_returns_candidates() throws Exception {
+        when(seatDao.findQuietSeats(eq(1), anyInt())).thenReturn(Arrays.asList(seat(3, 0), seat(4, 0)));
+        String reply = service.answerViaIntent(1,
+                "{\"intent\":\"RESERVE\",\"floor\":1,\"number\":null}");
+        assertTrue(reply.contains("帮我约 1 楼 X 号"), reply);
+        verify(reservationService, never()).reserve(any());
+    }
+
+    @Test
+    void reserve_success_replies_with_seat_and_signin_reminder() {
+        when(seatDao.findByRoomIdAndNumber(1, 3)).thenReturn(seat(3, 0));
+        when(reservationDao.findCurrentByUserId(1)).thenReturn(null);
+        com.example.common.Result ok = com.example.common.Result.success();
+        ok.setCode("0");
+        when(reservationService.reserve(any())).thenReturn(ok);
+        String reply = service.answerViaIntent(1,
+                "{\"intent\":\"RESERVE\",\"floor\":1,\"number\":3}");
+        assertTrue(reply.contains("已为你预约 1 楼 3 号"), reply);
+        assertTrue(reply.contains("30 分钟"), reply);
+    }
+
+    @Test
+    void reserve_rejected_when_active_reservation_exists() {
+        com.example.entity.Reservation cur = new com.example.entity.Reservation();
+        cur.setStatus(1);
+        when(reservationDao.findCurrentByUserId(1)).thenReturn(cur);
+        String reply = service.answerViaIntent(1,
+                "{\"intent\":\"RESERVE\",\"floor\":1,\"number\":3}");
+        assertTrue(reply.contains("同时只能持有一个活跃预约"), reply);
+        verify(reservationService, never()).reserve(any());
     }
 
     @Test

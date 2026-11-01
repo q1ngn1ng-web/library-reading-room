@@ -39,10 +39,11 @@ public interface SeatDao extends Mapper<Seat> {
             "and features like concat('%', #{feature}, '%') order by number limit 10")
     List<Seat> findByFeature(@Param("roomId") Integer roomId, @Param("feature") String feature);
 
-    /** "安静座"：某层空座中，相邻座位（number±1）均非占用态的座位（规则判断，不依赖模型） */
+    /** "安静座"：某层空座中，同排邻座（±1）与对面（±排宽）均非占用态的座位（拓扑规则，不依赖模型） */
     @Select("select s.* from seat s where s.room_id = #{roomId} and s.status = 0 " +
-            "and not exists (select 1 from seat n where n.room_id = s.room_id " +
-            "and n.number in (s.number - 1, s.number + 1) and n.status in (1, 2)) " +
+            "and not exists (select 1 from seat n where n.room_id = s.room_id and n.status in (1, 2) " +
+            "and ((abs(n.number - s.number) = 1 and (n.number - 1) div #{w} = (s.number - 1) div #{w}) " +
+            "or abs(n.number - s.number) = #{w})) " +
             "order by s.number limit 10")
-    List<Seat> findQuietSeats(@Param("roomId") Integer roomId);
+    List<Seat> findQuietSeats(@Param("roomId") Integer roomId, @Param("w") int rowWidth);
 }

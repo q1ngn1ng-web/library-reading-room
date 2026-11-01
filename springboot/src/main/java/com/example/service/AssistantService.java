@@ -3,7 +3,11 @@ package com.example.service;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
+import com.example.dao.ChatRoomDao;
+import com.example.dao.ReservationDao;
 import com.example.dao.SeatDao;
+import com.example.entity.Reservation;
+import com.example.entity.ReservationStatus;
 import com.example.entity.Seat;
 import com.example.service.NoticeService;
 import org.slf4j.Logger;
@@ -35,6 +39,15 @@ public class AssistantService {
 
     @Resource
     private SeatDao seatDao;
+
+    @Resource
+    private ChatRoomDao chatRoomDao;
+
+    @Resource
+    private ReservationDao reservationDao;
+
+    @Resource
+    private ReservationService reservationService;
 
     @Resource
     private NoticeService noticeService;
@@ -76,6 +89,14 @@ public class AssistantService {
         if (!isEnabled()) {
             return null;
         }
+        // 代约快捷解析：明示"约 X 楼 Y 号"的请求是确定性意图，正则直连、不过 LLM
+        // （预约是核心资源操作，走 LLM 分类存在误判风险；模糊问法才交给模型）
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?:帮我|我要|我想)?(?:预约|预订|约)一?下?\\s*(\\d{1,2})\\s*楼\\s*(\\d{1,3})\\s*号")
+                .matcher(question);
+        if (m.find()) {
+            return reserveViaAssistant(userId, Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
+        }
         String intent;
         try {
             intent = callLlmForIntent(question);
@@ -93,17 +114,21 @@ public class AssistantService {
 
     /** 调 LLM 抽取意图与槽位（单轮 JSON 协议），失败抛异常由上层降级 */
     private String callLlmForIntent(String question) {        String prompt = "你是图书馆阅览室系统的意图解析器。根据用户问题，只输出一行 JSON，"
-                + "格式：{\"intent\":\"QUERY_SEATS|QUERY_FEATURE|QUERY_QUIET|QUERY_NOTICE|UNKNOWN\","
-                + "\"floor\":楼层号数字或null,\"feature\":\"WINDOW(靠窗)|AISLE(靠过道)|POWER(电源位)\"或null}。"
+                + "格式：{\"intent\":\"QUERY_SEATS|QUERY_FEATURE|QUERY_QUIET|QUERY_NOTICE|RESERVE|UNKNOWN\","
+                + "\"floor\":楼层号数字或null,\"feature\":\"WINDOW(靠窗)|AISLE(靠过道)|POWER(电源位)\"或null,\"number\":座位号数字或null}。"
                 + "规则：问某楼层有没有空座/位置→QUERY_SEATS；提到靠窗/过道/电源→QUERY_FEATURE；"
-                + "提到身边没人/安静/人少→QUERY_QUIET；问公告/通知/闭馆时间→QUERY_NOTICE；其余→UNKNOWN。"
+                + "提到身边没人/安静/人少→QUERY_QUIET；问公告/通知/闭馆时间→QUERY_NOTICE；"
+                + "明确要求预约/帮我约某楼某号→RESERVE（floor 与 number 都解析出）；"
+                + "要求预约但没说座位号→也标 RESERVE（number 为 null）；其余→UNKNOWN。"
+                + "示例：「3楼还有空座吗」→QUERY_SEATS floor=3；「帮我约 1 楼 5 号」→RESERVE floor=1 number=5；"
+                + "「最近有什么公告」→QUERY_NOTICE。"
                 + "楼层未提及则为null。不要输出 JSON 以外的任何文字。用户问题："
                 + question;
         JSONObject body = JSONUtil.createObj()
                 .set("model", model)
                 .set("temperature", 0.1)
                 // 推理型模型（deepseek-v4.1 等）会先消耗思考 token，上限需给足
-                .set("max_tokens", Integer.parseInt(System.getenv().getOrDefault("LLM_MAX_TOKENS", "600")))
+                .set("max_tokens", Integer.parseInt(System.getenv().getOrDefault("LLM_MAX_TOKENS", "1000")))
                 .set("messages", cn.hutool.json.JSONUtil.createArray()
                         .put(JSONUtil.createObj().set("role", "user").set("content", prompt)));
 
@@ -157,15 +182,66 @@ public class AssistantService {
                 return seatListReply(floor, seatDao.findByRoomId(floor));
             case "QUERY_QUIET":
                 if (floor == null) return "请告诉我楼层，例如“3楼有旁边没人的位置吗？”";
-                return seatListReply(floor, seatDao.findQuietSeats(floor));
+                return seatListReply(floor, seatDao.findQuietSeats(floor, rowWidthOf(floor)));
             case "QUERY_NOTICE":
                 return "最近公告：" + noticeService.findTop().stream()
                         .map(n -> "《" + n.getName() + "》" + n.getContent())
                         .collect(Collectors.joining("；"));
+            case "RESERVE": {
+                Integer number = slots.getInt("number");
+                if (floor == null || number == null) {
+                    // 槽位不全：给候选并引导补座位号
+                    List<Seat> candidates = floor == null ? null
+                            : (notBlank(feature) ? seatDao.findByFeature(floor, feature)
+                                                 : seatDao.findQuietSeats(floor, rowWidthOf(floor)));
+                    if (candidates == null || candidates.isEmpty()) {
+                        return floor == null ? "请告诉我楼层和座位号，例如“帮我约 1 楼 3 号”。"
+                                             : floor + "层没有符合条件的空座，可以换个楼层或特征。";
+                    }
+                    String nums = candidates.stream().map(x -> String.valueOf(
+                            x.getNumber() != null ? x.getNumber() : 0)).collect(Collectors.joining("、"));
+                    return floor + "层符合条件的空座有：" + nums + " 号。回复“帮我约 " + floor + " 楼 X 号”即可完成预约。";
+                }
+                return reserveViaAssistant(userId, floor, number);
+            }
             default:
                 return "我可以帮你查座位：比如“3楼还有空座吗？”“有靠窗的位置吗？”“找个旁边没人的座位”，"
                         + "或问“最近有什么公告”。预约请到座位预约页操作。";
         }
+    }
+
+    /** 楼层排宽（拓扑规则参数），缺省 10 */
+    private int rowWidthOf(Integer floor) {
+        com.example.entity.ChatRoom room = chatRoomDao.selectByPrimaryKey(floor);
+        return room == null || room.getRowWidth() == null || room.getRowWidth() <= 0
+                ? 10 : room.getRowWidth();
+    }
+
+    /** 代约：复用既有预约服务（防超卖/单活跃预约/终态保证全继承）。默认时段=当前起 4 小时。 */
+    private String reserveViaAssistant(Integer userId, Integer floor, int number) {
+        // 已有活跃预约：业务约束，如实拒绝
+        Reservation cur = reservationDao.findCurrentByUserId(userId);
+        if (cur != null && (cur.getStatus() == ReservationStatus.CHECKED_IN.getCode()
+                || cur.getStatus() == ReservationStatus.SUCCESS.getCode())) {
+            return "你已有一个活跃预约（" + (cur.getStatus() == ReservationStatus.CHECKED_IN.getCode() ? "使用中" : "预约中")
+                    + "）。一个用户同时只能持有一个活跃预约，可先在座位预约页取消或退座后再约。";
+        }
+        Seat target = seatDao.findByRoomIdAndNumber(floor, number);
+        if (target == null) {
+            return floor + "层不存在 " + number + " 号座位，请确认座位号。";
+        }
+        java.util.Date now = new java.util.Date();
+        com.example.entity.Reservation r = new com.example.entity.Reservation();
+        r.setUserId(userId);
+        r.setSeatId(target.getId());
+        r.setStartTime(now);
+        r.setEndTime(new java.util.Date(now.getTime() + 4 * 3600_000L));
+        com.example.common.Result result = reservationService.reserve(r);
+        if (result.getCode() != null && "0".equals(result.getCode())) {
+            return "已为你预约 " + floor + " 楼 " + number + " 号座位，请在 "
+                    + "30 分钟内到馆签到，超时系统将自动释放。";
+        }
+        return result.getMsg() != null ? result.getMsg() : "预约未成功，请稍后再试或到座位预约页操作。";
     }
 
     private String seatListReply(Integer floor, List<Seat> seats) {

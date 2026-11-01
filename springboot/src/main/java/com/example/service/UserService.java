@@ -69,6 +69,11 @@ public class UserService {
     }
 
     public void update(User user) {
+        // 手机号格式校验（非空时）：11 位、以 1 开头
+        if (user.getPhone() != null && !user.getPhone().trim().isEmpty()
+                && !user.getPhone().trim().matches("^1\\d{10}$")) {
+            throw new CustomException("手机号应为 11 位数字");
+        }
         // 密码字段非空时统一做 BCrypt 编码（覆盖改密、重置等所有写入口）
         if (user.getPassword() != null && !"".equals(user.getPassword())) {
             user.setPassword(passwordEncoder.encode(user.getPassword()));
