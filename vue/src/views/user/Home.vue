@@ -214,7 +214,10 @@ export default {
       return '晚上好';
     },
     todayText() {
-      return formatDateTime(new Date(), 'yyyy-MM-dd week');
+      const d = new Date();
+      const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
+      return `${date} ${week}`;
     }
   },
   mounted() {
