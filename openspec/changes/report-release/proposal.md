@@ -1,6 +1,8 @@
 # Proposal: report-release（占座举报与限时确认释放机制）【草案，待排期】
 
-> 状态：proposal 已评审方向（用户 2026-10-26 业务讨论提出），未实现。设计定稿前需用户确认细节。
+> 状态：**下一批候选**（用户 2026-11-02 再次推动并指出入口矛盾，见下）。未实现，设计定稿前需用户确认细节。
+>
+> **2026-11-02 用户输入（入口矛盾，已并入设计）**：占座举报的发起者恰恰是"没约到这个座位的人"——他们**没有预约，进不了聊天室**，而现有举报入口在聊天室内。修正：举报入口放在**座位详情弹窗**（座位图点击座位 → "举报占座"按钮），不依赖预约；配套的违规类举报（喧哗/饮食）入口是否同样扩展到独立反馈页，另立变更评估。
 
 ## 为什么
 
@@ -21,7 +23,7 @@
 
 - 新表 `seat_report`（id, seat_id, reservation_id, reporter_id, deadline, status[待确认/已确认/已释放/已驳回], created_at）
 - 后端：POST /reports（举报）、POST /reports/{id}/confirm（确认"我还在"）、定时任务扫超时未确认 → 结算
-- 前端：座位图长按/右键"举报占座"；被举报人全局弹窗确认组件；WS 消息类型 `seatReport`
+- 前端：**座位详情弹窗内"举报占座"按钮（不依赖预约，2026-11-02 修正）**；被举报人全局弹窗确认组件；WS 消息类型 `seatReport`
 - 复用：WebSocketServer.sendToUser 通道、ReservationServiceImpl.settleReservation 结算、SeatDao.tryUpdateStatus 条件释放
 
 ## 非目标

@@ -90,7 +90,8 @@ npm run serve        # 默认 http://localhost:8080
 - [x] **生产部署与架构治理**：Nginx 同源反代（含 WS Upgrade）、后端仅内网监听、systemd 守护、密钥环境变量注入
 - [ ] **RabbitMQ**：预约/签到/退座事件异步化，替代同步广播
 - [ ] **部署工程化**：Dockerfile + docker-compose（MySQL/Redis/后端/Nginx）
-- [ ] **越权矩阵收口**（`access-control`）：预约操作归属校验 + 管理写接口角色矩阵（proposal 已在档）
+- [ ] **占座举报限时释放**（`report-release`）：座位详情弹窗举报（不依赖预约）→ 15 分钟限时确认 → 超时自动释放（proposal 已在档，下一批候选）
+- [ ] **闭馆时间预约限制**（暂缓：10 点后不可预约——用户 2026-11-02 决定线上测试期暂不启用，避免影响测试）
 - [ ] **占座举报限时释放**（`report-release`）：proposal 已在档
 
 ## 历史说明
