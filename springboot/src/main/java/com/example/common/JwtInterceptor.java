@@ -5,6 +5,8 @@ import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import com.example.exception.CustomException;
 import com.example.exception.UnauthorizedException;
+import org.springframework.web.method.HandlerMethod;
+import java.lang.reflect.Method;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -50,6 +52,15 @@ public class JwtInterceptor implements HandlerInterceptor {
         if (uri.contains("/admin") && !"admin".equals(role)) {
             log.warn("普通用户 token 访问管理接口被拒绝: uri={}, userId={}", uri, userId);
             throw new CustomException("无权访问管理接口");
+        }
+
+        // @AdminOnly 注解接口：无论路径前缀如何，强制 admin 角色（access-control）
+        if (handler instanceof HandlerMethod) {
+            Method m = ((HandlerMethod) handler).getMethod();
+            if (m.isAnnotationPresent(AdminOnly.class) && !"admin".equals(role)) {
+                log.warn("非管理员访问 @AdminOnly 接口被拒绝: uri={}, userId={}", uri, userId);
+                throw new CustomException("无权访问管理接口");
+            }
         }
 
         // 验签通过，注入请求上下文供 Controller 使用

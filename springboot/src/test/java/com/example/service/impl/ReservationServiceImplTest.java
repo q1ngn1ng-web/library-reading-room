@@ -124,7 +124,7 @@ class ReservationServiceImplTest {
         when(reservationDao.selectByPrimaryKey(100)).thenReturn(r);
         when(seatDao.tryUpdateStatus(7, 1, 2)).thenReturn(1);
 
-        Result result = service.checkIn(100);
+        Result result = service.checkIn(100, 1);
 
         assertEquals("Check-in successful.", result.getData());
         verify(reservationDao).checkIn(eq(100), eq(5), any(Date.class));
@@ -133,7 +133,7 @@ class ReservationServiceImplTest {
     @Test
     void checkIn_wrongStatus_rejected() {
         when(reservationDao.selectByPrimaryKey(100)).thenReturn(activeReservation(5));
-        Result result = service.checkIn(100);
+        Result result = service.checkIn(100, 1);
         assertTrue(result.getMsg().contains("Only active"));
         verify(reservationDao, never()).checkIn(anyInt(), anyInt(), any());
     }
@@ -145,7 +145,7 @@ class ReservationServiceImplTest {
         when(reservationDao.selectByPrimaryKey(100)).thenReturn(r);
         when(seatDao.tryUpdateStatus(7, 2, 0)).thenReturn(1);
 
-        Result result = service.checkout(100);
+        Result result = service.checkout(100, 1);
 
         assertEquals("Check-out successful.", result.getData());
         verify(reservationDao).checkout(eq(100), eq(6), any(Date.class));
@@ -155,7 +155,7 @@ class ReservationServiceImplTest {
     @Test
     void checkout_notCheckedIn_rejected() {
         when(reservationDao.selectByPrimaryKey(100)).thenReturn(activeReservation(1));
-        Result result = service.checkout(100);
+        Result result = service.checkout(100, 1);
         assertTrue(result.getMsg().contains("Only checked-in"));
     }
 
@@ -219,4 +219,22 @@ class ReservationServiceImplTest {
         assertEquals("0", result.getCode());
         assertEquals(100, result.getData() != null ? ((Reservation) result.getData()).getId() : null);
     }
+    @Test
+    void cancel_other_users_reservation_denied() {
+        Reservation r = activeReservation(1); // 属于 userId=1
+        when(reservationDao.selectByPrimaryKey(100)).thenReturn(r);
+        Result result = service.cancel(100, 2); // 用户 2 操作他人预约
+        assertEquals(-1, Integer.parseInt(result.getCode()));
+        assertTrue(result.getMsg().contains("无权操作他人的预约"));
+        verify(reservationDao, never()).updateStatus(anyInt(), anyInt());
+    }
+
+    @Test
+    void checkin_other_users_reservation_denied() {
+        Reservation r = activeReservation(1);
+        when(reservationDao.selectByPrimaryKey(100)).thenReturn(r);
+        Result result = service.checkIn(100, 2);
+        assertTrue(result.getMsg().contains("无权操作他人的预约"));
+    }
+
 }

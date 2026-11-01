@@ -58,9 +58,8 @@ public class ReservationController {
      */
     @PostMapping("/cancel")
     public Result cancel(@RequestParam("reservationId") Integer reservationId, HttpServletRequest request) {
-        // For security, we could also check if the reservation belongs to the current
-        // user
-        return reservationService.cancel(reservationId);
+        Integer userId = (Integer) request.getAttribute("userId");
+        return reservationService.cancel(reservationId, userId);
     }
 
     /**
@@ -71,7 +70,8 @@ public class ReservationController {
      */
     @PostMapping("/checkIn")
     public Result checkIn(@RequestParam("reservationId") Integer reservationId, HttpServletRequest request) {
-        return reservationService.checkIn(reservationId);
+        Integer userId = (Integer) request.getAttribute("userId");
+        return reservationService.checkIn(reservationId, userId);
     }
 
     /**
@@ -82,7 +82,8 @@ public class ReservationController {
      */
     @PostMapping("/checkout")
     public Result checkout(@RequestParam("reservationId") Integer reservationId, HttpServletRequest request) {
-        return reservationService.checkout(reservationId);
+        Integer userId = (Integer) request.getAttribute("userId");
+        return reservationService.checkout(reservationId, userId);
     }
 
     /**
@@ -172,7 +173,14 @@ public class ReservationController {
     public PageInfo<Reservation> search(
             @RequestBody Params params,
             @RequestParam(value = "page", defaultValue = "1") Integer page,
-            @RequestParam(value = "size", defaultValue = "10") Integer size) {
+            @RequestParam(value = "size", defaultValue = "10") Integer size,
+            HttpServletRequest request) {
+        // 数据范围：普通用户仅能检索本人预约（access-control）
+        String role = (String) request.getAttribute("userRole");
+        Integer userId = (Integer) request.getAttribute("userId");
+        if (!"admin".equals(role)) {
+            params.setUserId(userId);
+        }
         return reservationService.findBySearch(params, page, size);
     }
 

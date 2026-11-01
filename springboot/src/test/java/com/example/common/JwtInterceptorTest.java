@@ -2,6 +2,7 @@ package com.example.common;
 
 import com.example.exception.CustomException;
 import com.example.exception.UnauthorizedException;
+import com.example.common.AdminOnly;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -77,4 +78,25 @@ class JwtInterceptorTest {
                         () -> interceptor.preHandle(req("/admin/findAll/1", userToken), response, new Object())).getClass(),
                 "角色不足不得映射为 401");
     }
+    @Test
+    void admin_only_annotation_denies_user_role() throws Exception {
+        class T { @AdminOnly void m() {} }
+        org.springframework.web.method.HandlerMethod hm =
+                new org.springframework.web.method.HandlerMethod(new T(), T.class.getDeclaredMethod("m"));
+        String userToken = JwtTokenUtils.genToken(1, "user");
+        MockHttpServletRequest r = req("/assistant/ask", userToken);
+        assertThrows(CustomException.class, () -> interceptor.preHandle(r, response, hm),
+                "@AdminOnly 接口对非管理员必须抛业务错误");
+    }
+
+    @Test
+    void admin_only_annotation_allows_admin() throws Exception {
+        class T { @AdminOnly void m() {} }
+        org.springframework.web.method.HandlerMethod hm =
+                new org.springframework.web.method.HandlerMethod(new T(), T.class.getDeclaredMethod("m"));
+        String adminToken = JwtTokenUtils.genToken(1, "admin");
+        MockHttpServletRequest r = req("/assistant/ask", adminToken);
+        assertTrue(interceptor.preHandle(r, response, hm));
+    }
+
 }

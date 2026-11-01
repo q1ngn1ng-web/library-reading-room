@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.List;
 import java.util.Map;
+import com.example.common.AdminOnly;
 
 @RestController
 @RequestMapping("/seats")
@@ -62,6 +63,7 @@ public class SeatController {
      * @param seat Seat information
      * @return Operation result
      */
+    @AdminOnly
     @PostMapping
     public Result addSeat(@RequestBody Seat seat) {
         seatService.addSeat(seat);
@@ -75,6 +77,7 @@ public class SeatController {
      * @param seat Updated seat information
      * @return Operation result
      */
+    @AdminOnly
     @PutMapping("/{id}")
     public Result updateSeat(@PathVariable("id") Integer id, @RequestBody Seat seat) {
         seat.setId(id);
@@ -88,6 +91,7 @@ public class SeatController {
      * @param id Seat ID
      * @return Operation result
      */
+    @AdminOnly
     @DeleteMapping("/{id}")
     public Result deleteSeat(@PathVariable("id") Integer id) {
         seatService.deleteSeat(id);
@@ -101,6 +105,7 @@ public class SeatController {
      * @param status New status
      * @return Operation result
      */
+    @AdminOnly
     @PutMapping("/status")
     public Result updateSeatStatus(@RequestParam("seatId") Integer seatId,
             @RequestParam("status") Integer status) {
@@ -109,6 +114,7 @@ public class SeatController {
     }
 
 
+    @AdminOnly
     @PutMapping("/floor/status")
     public Result batchUpdateSeatStatus(@RequestBody Map<String, Integer> params) {
         Integer roomId = params.get("roomId");

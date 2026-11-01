@@ -21,7 +21,7 @@ public interface ReservationService {
      * @param reservationId Reservation ID
      * @return Result of operation
      */
-    Result cancel(Integer reservationId);
+    Result cancel(Integer reservationId, Integer userId);
 
     /**
      * Check in for a reservation
@@ -29,7 +29,7 @@ public interface ReservationService {
      * @param reservationId Reservation ID
      * @return Result of operation
      */
-    Result checkIn(Integer reservationId);
+    Result checkIn(Integer reservationId, Integer userId);
 
     /**
      * Check out from a reservation
@@ -37,7 +37,7 @@ public interface ReservationService {
      * @param reservationId Reservation ID
      * @return Result of operation
      */
-    Result checkout(Integer reservationId);
+    Result checkout(Integer reservationId, Integer userId);
 
     /**
      * Get current reservation for a user

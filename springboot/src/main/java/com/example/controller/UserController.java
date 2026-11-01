@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.*;
+import com.example.common.AdminOnly;
 
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletRequest;
@@ -89,15 +90,26 @@ public class UserController {
     }
 
     @PostMapping
-    public Result save(@RequestBody User user) {
+    public Result save(@RequestBody User user, HttpServletRequest request) {
+        Integer userId = (Integer) request.getAttribute("userId");
+        String role = (String) request.getAttribute("userRole");
         if (user.getId() == null) {
+            // 建号属管理操作
+            if (!"admin".equals(role)) {
+                return Result.error("无权创建用户");
+            }
             userService.add(user);
         } else {
+            // 自我范围：普通用户只能更新本人资料
+            if (!"admin".equals(role) && !user.getId().equals(userId)) {
+                return Result.error("只能修改自己的资料");
+            }
             userService.update(user);
         }
         return Result.success();
     }
 
+    @AdminOnly
     @GetMapping
     public Result findAll() {
         List<User> list = userService.findAll();
@@ -106,6 +118,7 @@ public class UserController {
         return Result.success(list);
     }
 
+    @AdminOnly
     @GetMapping("/search")
     public Result findBySearch(Params params) {
         PageInfo<User> info = userService.findBySearch(params);
@@ -113,12 +126,14 @@ public class UserController {
         return Result.success(info);
     }
 
+    @AdminOnly
     @DeleteMapping("/{id}")
     public Result delete(@PathVariable Integer id) {
         userService.delete(id);
         return Result.success();
     }
 
+    @AdminOnly
     @PutMapping("/{id}/password")
     public Result resetPassword(@PathVariable Integer id) {
         String newPassword = userService.resetPassword(id);

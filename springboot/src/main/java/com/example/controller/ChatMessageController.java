@@ -6,6 +6,7 @@ import com.example.service.ChatMessageService;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
+import com.example.common.AdminOnly;
 
 /**
 *  描述：群组聊天相关接口
@@ -20,6 +21,7 @@ public class ChatMessageController {
     /**
      * 描述：新增
      */
+    @AdminOnly
     @PostMapping("/{id}")
     public Result add(@RequestBody ChatMessage chat) {
 
@@ -30,6 +32,7 @@ public class ChatMessageController {
     /**
      * 描述：根据ID删除
      */
+    @AdminOnly
     @DeleteMapping("/{id}")
     public Result delete(@PathVariable Integer id) {
         chatMessageService.delete(id);
@@ -39,6 +42,7 @@ public class ChatMessageController {
     /**
      * 描述：更新
      */
+    @AdminOnly
     @PutMapping("/{id}")
     public Result update(@RequestBody ChatMessage chat) {
 

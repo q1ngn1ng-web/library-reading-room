@@ -156,10 +156,15 @@ public class ReservationServiceImpl implements ReservationService {
 
     @Override
     @Transactional
-    public Result cancel(Integer reservationId) {
+    public Result cancel(Integer reservationId, Integer userId) {
         Reservation reservation = reservationDao.selectByPrimaryKey(reservationId);
         if (reservation == null) {
             return Result.error("预约记录未找到.");
+        }
+        // 归属校验（access-control）：仅本人可操作
+        if (userId != null && !reservation.getUserId().equals(userId)) {
+            log.warn("用户 {} 尝试取消他人预约 {} 被拒绝", userId, reservationId);
+            return Result.error("无权操作他人的预约");
         }
 
         if (reservation.getStatus() != ReservationStatus.SUCCESS.getCode()) {
@@ -176,10 +181,15 @@ public class ReservationServiceImpl implements ReservationService {
 
     @Override
     @Transactional
-    public Result checkIn(Integer reservationId) {
+    public Result checkIn(Integer reservationId, Integer userId) {
         Reservation reservation = reservationDao.selectByPrimaryKey(reservationId);
         if (reservation == null) {
             return Result.error("Reservation not found.");
+        }
+        // 归属校验（access-control）：仅本人可操作
+        if (userId != null && !reservation.getUserId().equals(userId)) {
+            log.warn("用户 {} 尝试签到他人预约 {} 被拒绝", userId, reservationId);
+            return Result.error("无权操作他人的预约");
         }
 
         Result validationResult = validateReservation(reservation, false);
@@ -205,10 +215,15 @@ public class ReservationServiceImpl implements ReservationService {
 
     @Override
     @Transactional
-    public Result checkout(Integer reservationId) {
+    public Result checkout(Integer reservationId, Integer userId) {
         Reservation reservation = reservationDao.selectByPrimaryKey(reservationId);
         if (reservation == null) {
             return Result.error("Reservation not found.");
+        }
+        // 归属校验（access-control）：仅本人可操作
+        if (userId != null && !reservation.getUserId().equals(userId)) {
+            log.warn("用户 {} 尝试退座他人预约 {} 被拒绝", userId, reservationId);
+            return Result.error("无权操作他人的预约");
         }
 
         if (reservation.getStatus() != ReservationStatus.CHECKED_IN.getCode() ||

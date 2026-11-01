@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
 import java.util.List;
+import com.example.common.AdminOnly;
 
 @CrossOrigin
 @RestController
@@ -19,6 +20,7 @@ public class NoticeController {
     @Resource
     private NoticeService noticeService;
 
+    @AdminOnly
     @PostMapping
     public Result update(@RequestBody Notice notice) {
         if (ObjectUtil.isEmpty(notice.getId())) {
@@ -41,6 +43,7 @@ public class NoticeController {
         return Result.success(info);
     }
 
+    @AdminOnly
     @DeleteMapping("/{id}")
     public Result delete(@PathVariable Integer id) {
         noticeService.delete(id);
