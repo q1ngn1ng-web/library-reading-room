@@ -21,6 +21,7 @@
         <el-button size="mini" round @click="quick('有靠窗的位置吗')">靠窗</el-button>
         <el-button size="mini" round @click="quick('有电源插座的位置吗')">电源位</el-button>
         <el-button size="mini" round @click="quick('有旁边没人的位置吗')">安静座</el-button>
+        <el-button size="mini" round @click="quick('推荐一个旁边和对面都没有人的座位')">推荐座位</el-button>
       </div>
 
       <div v-loading="loading" class="answer-area">

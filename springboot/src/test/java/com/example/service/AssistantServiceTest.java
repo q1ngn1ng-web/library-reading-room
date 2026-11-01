@@ -124,6 +124,41 @@ class AssistantServiceTest {
     }
 
     @Test
+    void recommend_quiet_returns_first_candidate_with_reason() throws Exception {
+        when(seatDao.findQuietSeats(eq(1), anyInt())).thenReturn(Arrays.asList(seat(7, 0), seat(8, 0)));
+        when(reservationDao.findHistoryByUserId(1)).thenReturn(Collections.emptyList());
+        String reply = service.answerViaIntent(1,
+                "{\"intent\":\"RECOMMEND\",\"floor\":1,\"quiet\":true}");
+        assertTrue(reply.contains("旁边和对面都没有人"), reply);
+        assertTrue(reply.contains("7"), reply);
+    }
+
+    @Test
+    void recommend_prefers_most_frequent_seat_if_free() throws Exception {
+        Seat a = seat(5, 0); a.setId(5);
+        Seat b = seat(9, 0); b.setId(9);
+        when(seatDao.findByRoomId(1)).thenReturn(Arrays.asList(a, b));
+        // 历史：6 号座（seatId 假设 5 对应的已完成预约 2 次）——用 seatId=5 匹配候选池第一个
+        com.example.entity.Reservation done1 = new com.example.entity.Reservation();
+        done1.setSeatId(5); done1.setStatus(6);
+        com.example.entity.Reservation done2 = new com.example.entity.Reservation();
+        done2.setSeatId(5); done2.setStatus(6);
+        when(reservationDao.findHistoryByUserId(1)).thenReturn(Arrays.asList(done1, done2));
+        String reply = service.answerViaIntent(1,
+                "{\"intent\":\"RECOMMEND\",\"floor\":1,\"quiet\":false}");
+        assertTrue(reply.contains("最常坐"), reply);
+        assertTrue(reply.contains("近2 次"), reply);
+    }
+
+    @Test
+    void recommend_empty_pool_honest() throws Exception {
+        when(seatDao.findQuietSeats(eq(3), anyInt())).thenReturn(Collections.emptyList());
+        String reply = service.answerViaIntent(1,
+                "{\"intent\":\"RECOMMEND\",\"floor\":3,\"quiet\":true}");
+        assertTrue(reply.contains("暂时没有"), reply);
+    }
+
+    @Test
     void reserve_success_replies_with_seat_and_signin_reminder() {
         when(seatDao.findByRoomIdAndNumber(1, 3)).thenReturn(seat(3, 0));
         when(reservationDao.findCurrentByUserId(1)).thenReturn(null);

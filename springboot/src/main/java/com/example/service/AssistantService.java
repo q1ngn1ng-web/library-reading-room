@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import javax.annotation.Resource;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -114,12 +115,13 @@ public class AssistantService {
 
     /** 调 LLM 抽取意图与槽位（单轮 JSON 协议），失败抛异常由上层降级 */
     private String callLlmForIntent(String question) {        String prompt = "你是图书馆阅览室系统的意图解析器。根据用户问题，只输出一行 JSON，"
-                + "格式：{\"intent\":\"QUERY_SEATS|QUERY_FEATURE|QUERY_QUIET|QUERY_NOTICE|RESERVE|UNKNOWN\","
-                + "\"floor\":楼层号数字或null,\"feature\":\"WINDOW(靠窗)|AISLE(靠过道)|POWER(电源位)\"或null,\"number\":座位号数字或null}。"
+                + "格式：{\"intent\":\"QUERY_SEATS|QUERY_FEATURE|QUERY_QUIET|QUERY_NOTICE|RESERVE|RECOMMEND|UNKNOWN\","
+                + "\"floor\":楼层号数字或null,\"feature\":\"WINDOW(靠窗)|AISLE(靠过道)|POWER(电源位)\"或null,\"number\":座位号数字或null,\"quiet\":true或null}。"
                 + "规则：问某楼层有没有空座/位置→QUERY_SEATS；提到靠窗/过道/电源→QUERY_FEATURE；"
                 + "提到身边没人/安静/人少→QUERY_QUIET；问公告/通知/闭馆时间→QUERY_NOTICE；"
                 + "明确要求预约/帮我约某楼某号→RESERVE（floor 与 number 都解析出）；"
-                + "要求预约但没说座位号→也标 RESERVE（number 为 null）；其余→UNKNOWN。"
+                + "要求预约但没说座位号→也标 RESERVE（number 为 null）；"
+                + "要求推荐座位/想坐常坐的/要旁边和对面都没人的→RECOMMEND（要求旁边和对面都无人时 quiet=true）；其余→UNKNOWN。"
                 + "示例：「3楼还有空座吗」→QUERY_SEATS floor=3；「帮我约 1 楼 5 号」→RESERVE floor=1 number=5；"
                 + "「最近有什么公告」→QUERY_NOTICE。"
                 + "楼层未提及则为null。不要输出 JSON 以外的任何文字。用户问题："
@@ -187,6 +189,8 @@ public class AssistantService {
                 return "最近公告：" + noticeService.findTop().stream()
                         .map(n -> "《" + n.getName() + "》" + n.getContent())
                         .collect(Collectors.joining("；"));
+            case "RECOMMEND":
+                return recommendSeats(userId, floor, Boolean.TRUE.equals(slots.get("quiet")));
             case "RESERVE": {
                 Integer number = slots.getInt("number");
                 if (floor == null || number == null) {
@@ -215,6 +219,68 @@ public class AssistantService {
         com.example.entity.ChatRoom room = chatRoomDao.selectByPrimaryKey(floor);
         return room == null || room.getRowWidth() == null || room.getRowWidth() <= 0
                 ? 10 : room.getRowWidth();
+    }
+
+    /**
+     * 座位推荐（assistant-v3）：LLM 出意图与槽位，验证循环与选择全部在代码中——
+     * 候选队列逐个过规则（空闲 + 约束），失败换下一个；历史频次做个性化首推。
+     */
+    private String recommendSeats(Integer userId, Integer floor, boolean quiet) {
+        int w = rowWidthOf(floor);
+        List<Seat> pool;
+        String basis;
+        if (quiet) {
+            pool = seatDao.findQuietSeats(floor, w);
+            basis = "旁边和对面都没有人";
+        } else {
+            List<Seat> all = seatDao.findByRoomId(floor);
+            pool = all == null ? null : all.stream()
+                    .filter(x -> x.getStatus() != null && x.getStatus() == 0)
+                    .collect(Collectors.toList());
+            basis = "当前空闲";
+        }
+        if (pool == null || pool.isEmpty()) {
+            return floor + "层暂时没有" + basis + "的座位，可以换个楼层"
+                    + (quiet ? "或放宽“旁边和对面都无人”的要求" : "") + "再试。";
+        }
+
+        // 个性化首推：历史 COMPLETED 记录中最常坐的座位，若在候选池中则优先
+        Seat favSeatTmp = null;
+        Integer favCountTmp = null;
+        try {
+            List<Reservation> hist = reservationDao.findHistoryByUserId(userId);
+            if (hist != null) {
+                Map<Integer, Long> freq = hist.stream()
+                        .filter(r -> r.getStatus() != null && r.getStatus() == 6 && r.getSeatId() != null)
+                        .collect(Collectors.groupingBy(Reservation::getSeatId, Collectors.counting()));
+                if (!freq.isEmpty()) {
+                    var best = freq.entrySet().stream()
+                            .max(java.util.Map.Entry.comparingByValue()).get();
+                    favSeatTmp = pool.stream()
+                            .filter(x -> x.getId() != null && x.getId().equals(best.getKey()))
+                            .findFirst().orElse(null);
+                    favCountTmp = best.getValue().intValue();
+                }
+            }
+        } catch (Exception e) {
+            log.warn("推荐读取历史失败（跳过个性化）: {}", e.getMessage());
+        }
+        final Seat favSeat = favSeatTmp;
+        final Integer favCount = favCountTmp;
+        if (favSeat != null) {
+            return "根据你的预约历史，你最常坐 " + floor + " 楼 " + favSeat.getNumber()
+                    + " 号（近" + favCount + " 次），它现在正好空闲"
+                    + (quiet ? "，而且旁边和对面都没有人" : "") + "——推荐这个。其他可选："
+                    + pool.stream().filter(x -> !x.getId().equals(favSeat.getId()))
+                        .map(x -> String.valueOf(x.getNumber() != null ? x.getNumber() : 0))
+                        .limit(6).collect(Collectors.joining("、")) + " 号。";
+        }
+        Seat top = pool.get(0);
+        return "推荐 " + floor + " 楼 " + (top.getNumber() != null ? top.getNumber() : 0)
+                + " 号座位（" + basis + "）。其他可选："
+                + pool.stream().skip(1)
+                    .map(x -> String.valueOf(x.getNumber() != null ? x.getNumber() : 0))
+                    .limit(6).collect(Collectors.joining("、")) + " 号。";
     }
 
     /** 代约：复用既有预约服务（防超卖/单活跃预约/终态保证全继承）。默认时段=当前起 4 小时。 */
