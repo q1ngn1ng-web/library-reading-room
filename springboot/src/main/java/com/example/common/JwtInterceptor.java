@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import com.example.exception.CustomException;
+import com.example.exception.UnauthorizedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -28,7 +29,7 @@ public class JwtInterceptor implements HandlerInterceptor {
             token = request.getParameter("token");
         }
         if (StrUtil.isBlank(token)) {
-            throw new CustomException("无token，请重新登录");
+            throw new UnauthorizedException("无token，请重新登录");
         }
 
         Integer userId;
@@ -38,10 +39,10 @@ public class JwtInterceptor implements HandlerInterceptor {
             userId = JwtTokenUtils.getTokenUserId(jwt);
             role = JwtTokenUtils.getTokenRole(jwt);
         } catch (JWTVerificationException e) {
-            throw new CustomException("token验证失败，请重新登录");
+            throw new UnauthorizedException("token验证失败，请重新登录");
         } catch (Exception e) {
             log.error("token解析失败", e);
-            throw new CustomException("token解析失败，请重新登录");
+            throw new UnauthorizedException("token解析失败，请重新登录");
         }
 
         // 管理端路径必须持有 admin 角色 token，防止普通用户 token 调用管理接口

@@ -39,6 +39,24 @@ request.interceptors.request.use(config => {
     return Promise.reject(error);
 });
 
+// ===== 统一认证过期处理（auth-expiry-autologout）=====
+// 识别后端 401 语义后：去重弹一次提示 → 清空双角色凭证 → 整页跳登录（清除所有页面内存态）
+let authExpiredHandled = false;
+function handleAuthExpired() {
+    if (authExpiredHandled) return;
+    authExpiredHandled = true;
+    Message.warning('登录已过期，请重新登录');
+    ['user', 'admin'].forEach(role => {
+        localStorage.removeItem(`${role}-token`);
+        localStorage.removeItem(role);
+    });
+    if (window.location.pathname === '/login') {
+        authExpiredHandled = false; // 已在登录页：只清凭证，不跳转
+        return;
+    }
+    setTimeout(() => { window.location.href = '/login'; }, 300);
+}
+
 // response 拦截器
 // 可以在接口响应后统一处理结果
 request.interceptors.response.use(
@@ -49,11 +67,22 @@ request.interceptors.response.use(
         if (typeof res === 'string') {
             res = res ? JSON.parse(res) : res
         }
+        // 认证失效（HTTP 401 的 body 也走成功分支进入这里）：统一登出
+        if (res && res.code === '401') {
+            handleAuthExpired();
+            return Promise.reject(new Error(res.msg || '登录已过期'));
+        }
         return res;
     },
     error => {
         // 增强错误处理
         // console.error('API请求错误:', error);
+
+        // 认证过期（HTTP 401）：统一登出
+        if (error.response && error.response.status === 401) {
+            handleAuthExpired();
+            return Promise.reject(error);
+        }
 
         // 检查错误类型
         if (error.message === 'Network Error') {
@@ -63,10 +92,7 @@ request.interceptors.response.use(
         } else if (error.response) {
             // 服务器返回了错误状态码
             const status = error.response.status;
-            if (status === 401) {
-                Message.error('未授权，请重新登录');
-                // 可以在这里处理登出逻辑
-            } else if (status === 403) {
+            if (status === 403) {
                 Message.error('没有权限访问该资源');
             } else if (status === 404) {
                 Message.error('请求的资源不存在');

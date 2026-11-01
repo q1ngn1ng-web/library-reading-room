@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseBody;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import javax.servlet.http.HttpServletRequest;
 
 @ControllerAdvice(basePackages="com.example.controller")
@@ -28,6 +30,15 @@ public class GlobalExceptionHandler {
     @ResponseBody
     public Result customError(HttpServletRequest request, CustomException e){
         return Result.error(e.getMsg());
+    }
+
+    /** 认证失效：返回 HTTP 401 + code "401"（前端据此统一登出跳转；区别于 200 业务错误） */
+    @ExceptionHandler(UnauthorizedException.class)
+    public ResponseEntity<Result> unauthorized(HttpServletRequest request, UnauthorizedException e) {
+        log.warn("认证失败: {} {}", request.getMethod(), request.getRequestURI());
+        Result result = Result.error(e.getMessage());
+        result.setCode("401");
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(result);
     }
 
     /** 请求体字段校验失败（@Valid）：返回第一条校验消息，而非"系统异常" */
