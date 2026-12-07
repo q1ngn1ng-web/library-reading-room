@@ -13,10 +13,14 @@ export default {
     ...mapActions('seat', ['fetchCurrentReservation']),
   },
   created() {
-    // 应用启动时获取当前预约状态，确保聊天室访问权限正确设置
-    this.fetchCurrentReservation().catch(error => {
-      console.error('获取当前预约状态失败:', error)
-    })
+    // 应用启动时获取当前预约状态，确保聊天室访问权限正确设置。
+    // 只有读者端才有"当前预约"：管理端没有读者令牌，这个请求会以 401 触发统一登出，
+    // 把管理员也踢回登录页；登录页本身没有令牌，同样不该发。
+    if (localStorage.getItem('user-token')) {
+      this.fetchCurrentReservation().catch(error => {
+        console.error('获取当前预约状态失败:', error)
+      })
+    }
   }
 }
 </script>

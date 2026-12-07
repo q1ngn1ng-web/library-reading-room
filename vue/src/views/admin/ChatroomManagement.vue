@@ -156,7 +156,7 @@
           label="头像"
           width="80">
           <template slot-scope="scope">
-            <el-avatar :size="40" :src="scope.row.avatar"></el-avatar>
+            <el-avatar :size="40" :src="resolveAvatar(scope.row.avatar)"></el-avatar>
           </template>
         </el-table-column>
         <el-table-column
@@ -189,6 +189,7 @@
 
 <script>
 import request from '@/utils/request'
+import { resolveAvatar } from '@/utils/avatar'
 
 export default {
   name: 'ChatroomManagement',
@@ -230,6 +231,7 @@ export default {
     this.fetchChatRooms()
   },
   methods: {
+    resolveAvatar,
     // 获取聊天室列表
     fetchChatRooms() {
       this.loading = true

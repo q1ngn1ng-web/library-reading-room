@@ -13,8 +13,10 @@ const request = axios.create({
 // 可以自请求发送前对请求做一些处理
 // 比如统一加token，对请求参数统一加密
 request.interceptors.request.use(config => {
-    // 设置默认Content-Type
-    config.headers['Content-Type'] = 'application/json;charset=utf-8';
+    // 设置默认Content-Type。表单上传（FormData）时不能设 JSON 头：multipart 的 boundary 要由浏览器自己带
+    if (!(config.data instanceof FormData)) {
+        config.headers['Content-Type'] = 'application/json;charset=utf-8';
+    }
     // 1. 优先使用显式传递的role参数
     let role = '';
     // 检查是否在请求配置中指定了role
@@ -27,8 +29,7 @@ request.interceptors.request.use(config => {
         const isAdminUrl = config.url.includes('/admin') || window.location.pathname.includes('/admin');
         role = isAdminUrl ? 'admin' : 'user';
     }
-    // 添加角色标识到请求头
-    config.headers['X-Role'] = role;
+    // 不再发送 X-Role 请求头：后端不信任它，角色以令牌里的声明为准
     // 根据角色获取对应的token
     const token = localStorage.getItem(`${role}-token`);
     if (token) {

@@ -11,7 +11,7 @@
       <el-table :data="tableData" style="width: 100%">
         <el-table-column label="头像">
           <template v-slot="scope">
-            <el-image :src="scope.row.avatar" :preview-src-list="[scope.row.avatar]" style="width: 50px; height: 50px; border-radius: 50%"></el-image>
+            <el-image :src="resolveAvatar(scope.row.avatar)" :preview-src-list="[resolveAvatar(scope.row.avatar)]" style="width: 50px; height: 50px; border-radius: 50%"></el-image>
           </template>
         </el-table-column>
         <el-table-column prop="name" label="姓名"></el-table-column>
@@ -74,6 +74,7 @@
 
 <script>
 import request from "@/utils/request";
+import { resolveAvatar } from "@/utils/avatar";
 
 export default {
   data() {
@@ -96,6 +97,7 @@ export default {
   },
   // 定义一些页面上控件出发的事件调用的方法
   methods: {
+    resolveAvatar,
     findBySearch() {
       request.get("/user/search", {
         params: this.params

@@ -60,7 +60,7 @@
         <div class="user-list-header">在线用户</div>
         <div class="user-list">
           <div v-for="user in onlineUsers" :key="user.username" class="user-item">
-            <el-avatar :size="32" :src="user.avatar || defaultAvatar"></el-avatar>
+            <el-avatar :size="32" :src="resolveAvatar(user.avatar)"></el-avatar>
             <span class="user-name">{{ formatUserName(user) }}</span>
           </div>
           <div v-if="onlineUsers.length === 0" class="no-users">
@@ -73,7 +73,7 @@
         <div class="message-list" ref="messageList">
           <div v-for="(msg, index) in messages" :key="index" class="message-item" :class="{'my-message': isMyMessage(msg)}">
             <div class="message-sender">
-              <el-avatar :size="36" :src="msg.avatar || defaultAvatar"></el-avatar>
+              <el-avatar :size="36" :src="msg.isAnonymous ? defaultAvatar : resolveAvatar(msg.avatar)"></el-avatar>
               <div class="message-info">
                 <div class="sender-name">{{ msg.isAnonymous ? '匿名用户' : (msg.displayName || msg.nickname || msg.name) }}</div>
                 <div class="message-time">{{ formatTime(msg.time) }}</div>
@@ -150,6 +150,7 @@
 import { mapActions, mapGetters } from 'vuex'
 import WebSocketService from '@/utils/websocket'
 import { submitFeedback } from '@/api/feedback'
+import { resolveAvatar } from '@/utils/avatar'
 
 export default {
   name: 'ChatRoom',
@@ -197,6 +198,7 @@ export default {
     }
   },
   methods: {
+    resolveAvatar,
     openReport(msg) {
       this.reportTarget = { userId: msg.userId, name: msg.displayName || msg.nickname || msg.name, content: msg.content, messageId: msg.id }
       this.reportForm = { type: 'TALK', content: '', isAnonymous: false }

@@ -74,7 +74,7 @@
         label="头像"
         width="80">
         <template slot-scope="scope">
-          <el-avatar :size="40" :src="scope.row.avatar"></el-avatar>
+          <el-avatar :size="40" :src="resolveAvatar(scope.row.avatar)"></el-avatar>
         </template>
       </el-table-column>
       <el-table-column
@@ -147,12 +147,10 @@
         <el-form-item label="头像">
           <el-upload
             class="avatar-uploader"
-            action="/file/upload"
-            :headers="uploadHeaders"
+            :http-request="uploadAvatar"
             :show-file-list="false"
-            :on-success="handleAvatarSuccess"
             :before-upload="beforeAvatarUpload">
-            <img v-if="form.avatar" :src="form.avatar" class="avatar">
+            <img v-if="form.avatar" :src="resolveAvatar(form.avatar)" class="avatar">
             <i v-else class="el-icon-plus avatar-uploader-icon"></i>
           </el-upload>
         </el-form-item>
@@ -167,6 +165,8 @@
 
 <script>
 import request from '@/utils/request'
+import { uploadFile, validateImageFile } from '@/utils/upload'
+import { resolveAvatar } from '@/utils/avatar'
 
 export default {
   name: 'UserManagement',
@@ -222,11 +222,6 @@ export default {
         role: [
           { required: true, message: '请选择角色', trigger: 'change' }
         ]
-      },
-      // 上传头像的headers
-      uploadHeaders: {
-        'token': localStorage.getItem('admin-token') || '',
-        'X-Role': 'admin'
       }
     }
   },
@@ -234,6 +229,7 @@ export default {
     this.fetchUsers()
   },
   methods: {
+    resolveAvatar,
     // 获取用户列表
     fetchUsers() {
       this.loading = true
@@ -373,26 +369,19 @@ export default {
         }
       })
     },
-    // 上传头像成功回调
-    handleAvatarSuccess(res, file) {
-      if (res.code === '0') {
-        this.form.avatar = res.data
-      } else {
-        this.$message.error(res.msg || '上传头像失败')
-      }
+    // 上传头像：走 axios 实例，自动带接口前缀与管理员令牌
+    uploadAvatar(options) {
+      return uploadFile('/files/upload', options.file, 'admin').then(res => {
+        if (res.code === '0') {
+          this.form.avatar = res.data
+        } else {
+          this.$message.error(res.msg || '上传头像失败')
+        }
+      })
     },
-    // 上传头像前的校验
+    // 上传头像前的校验：类型与大小
     beforeAvatarUpload(file) {
-      const isJPG = file.type === 'image/jpeg' || file.type === 'image/png'
-      const isLt2M = file.size / 1024 / 1024 < 2
-
-      if (!isJPG) {
-        this.$message.error('上传头像图片只能是 JPG 或 PNG 格式!')
-      }
-      if (!isLt2M) {
-        this.$message.error('上传头像图片大小不能超过 2MB!')
-      }
-      return isJPG && isLt2M
+      return validateImageFile(file, this.$message)
     },
     // 获取角色类型（用于标签颜色）
     getRoleType(role) {

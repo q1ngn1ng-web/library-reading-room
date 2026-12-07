@@ -2,9 +2,12 @@
   <div style="width: 50%; margin-top: 20px">
     <el-form :model="user">
       <el-form-item label="头像" label-width="15%">
-        <el-upload :action="baseURL+'/files/upload'" ref="tx" :on-success="txSuccessUpload">
+        <el-upload :http-request="uploadAvatar" :show-file-list="false" :before-upload="beforeAvatarUpload">
           <el-button size="small" type="success">点击上传</el-button>
         </el-upload>
+        <el-avatar v-if="user.avatar" :size="64" :src="resolveAvatar(user.avatar)"
+                   style="margin-left: 16px; vertical-align: middle"></el-avatar>
+        <span v-if="user.avatar" style="margin-left: 10px; color: #909399; font-size: 12px">上传后点"保存"才会生效</span>
       </el-form-item>
       <el-form-item label="姓名" label-width="15%">
         <el-input v-model="user.username" disabled autocomplete="off" style="width: 90%"></el-input>
@@ -31,6 +34,8 @@
 
 <script>
 import request from "@/utils/request";
+import { uploadFile, validateImageFile } from "@/utils/upload";
+import { resolveAvatar } from "@/utils/avatar";
 
 export default {
   props: {
@@ -42,7 +47,6 @@ export default {
   data() {
     return {
       user: this.getUserData(),
-      baseURL: process.env.VUE_APP_BASE_API,
     }
   },
   created() {
@@ -50,6 +54,7 @@ export default {
     this.refreshUserData();
   },
   methods: {
+    resolveAvatar,
     getUserData() {
       // 如果有传入的用户数据，优先使用它
       if (this.userData && Object.keys(this.userData).length > 0) {
@@ -90,12 +95,19 @@ export default {
         this.$message.error("更新失败，请稍后重试");
       });
     },
-    txSuccessUpload(res) {
-      if (res.code === '0' && res.data) {
-        this.user.avatar = res.data;
-      } else {
-        this.$message.error("头像上传失败");
-      }
+    // 上传走 axios 实例：自动带接口前缀与 token 头，登录失效时统一跳登录页
+    uploadAvatar(options) {
+      return uploadFile('/files/upload', options.file, 'user').then(res => {
+        if (res.code === '0' && res.data) {
+          this.user.avatar = res.data;
+          this.$message.success("头像已上传，点击保存后生效");
+        } else {
+          this.$message.error(res.msg || "头像上传失败");
+        }
+      });
+    },
+    beforeAvatarUpload(file) {
+      return validateImageFile(file, this.$message);
     }
   }
 }

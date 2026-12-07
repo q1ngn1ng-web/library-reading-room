@@ -7,7 +7,7 @@
       <el-col :span="8">
         <el-card shadow="hover" class="avatar-card">
           <div class="avatar-container">
-            <el-avatar :size="120" :src="form.avatar || defaultAvatar"></el-avatar>
+            <el-avatar :size="120" :src="resolveAvatar(form.avatar)"></el-avatar>
             <h3>{{ form.name || '管理员' }}</h3>
             <p>{{ form.role || 'ADMIN' }}</p>
           </div>
@@ -87,6 +87,7 @@
 
 <script>
 import request from '@/utils/request'
+import { resolveAvatar } from '@/utils/avatar'
 
 export default {
   name: 'ProfileManagement',
@@ -167,6 +168,7 @@ export default {
     }
   },
   methods: {
+    resolveAvatar,
     // 更新个人信息
     updateProfile() {
       this.$refs.form.validate(valid => {

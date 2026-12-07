@@ -6,7 +6,7 @@
         <div class="user-info">
           <el-dropdown @command="handleCommand">
             <span class="el-dropdown-link">
-              <el-avatar size="small" :src="userInfo.avatar ? userInfo.avatar : require('@/assets/default-avatar.png')"></el-avatar>
+              <el-avatar size="small" :src="resolveAvatar(userInfo.avatar)"></el-avatar>
               {{ userInfo.nickname || userInfo.username }}<i class="el-icon-arrow-down el-icon--right"></i>
             </span>
             <el-dropdown-menu slot="dropdown">
@@ -93,6 +93,7 @@
 import ChangePassword from '@/components/ChangePassword.vue'
 import Home from '@/views/user/Home.vue'
 import Person from '@/views/user/Profile.vue'
+import { resolveAvatar } from '@/utils/avatar'
 
 export default {
   name: 'Layout',
@@ -136,6 +137,7 @@ export default {
     this.$bus.$on('user-updated', this.loadUserInfo);
   },
   methods: {
+    resolveAvatar,
     // 加载最新的用户信息
     loadUserInfo() {
       const userInfo = localStorage.getItem('user');
