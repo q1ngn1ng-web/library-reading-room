@@ -59,7 +59,7 @@
       <el-aside width="200px" class="user-list-aside">
         <div class="user-list-header">在线用户</div>
         <div class="user-list">
-          <div v-for="user in onlineUsers" :key="user.username" class="user-item">
+          <div v-for="user in onlineUsers" :key="user.userId + '-' + user.role" class="user-item">
             <el-avatar :size="32" :src="resolveAvatar(user.avatar)"></el-avatar>
             <span class="user-name">{{ formatUserName(user) }}</span>
           </div>
@@ -71,11 +71,20 @@
 
       <el-main class="chat-main">
         <div class="message-list" ref="messageList">
-          <div v-for="(msg, index) in messages" :key="index" class="message-item" :class="{'my-message': isMyMessage(msg)}">
+          <div v-for="(msg, index) in messages" :key="msg.clientId || msg.id || index" class="message-item" :class="{'my-message': isMyMessage(msg)}">
             <div class="message-sender">
               <el-avatar :size="36" :src="msg.isAnonymous ? defaultAvatar : resolveAvatar(msg.avatar)"></el-avatar>
               <div class="message-info">
-                <div class="sender-name">{{ msg.isAnonymous ? '匿名用户' : (msg.displayName || msg.nickname || msg.name) }}</div>
+                <div class="sender-name">
+                  <!-- 匿名消息不读取任何身份字段 -->
+                  <template v-if="msg.isAnonymous">匿名用户</template>
+                  <template v-else>
+                    <el-tag v-if="msg.senderRole === 'ADMIN'" size="mini" type="warning" effect="plain">管理员</el-tag>
+                    <el-tag v-else-if="msg.senderRole === 'ASSISTANT'" size="mini" type="info" effect="plain">助手</el-tag>
+                    {{ senderName(msg) }}
+                  </template>
+                  <span v-if="msg.pending" class="pending-hint">发送中…</span>
+                </div>
                 <div class="message-time">{{ formatTime(msg.time) }}</div>
               </div>
             </div>
@@ -105,7 +114,7 @@
             ></el-input>
             <el-button
               type="primary"
-              :disabled="!messageContent.trim() || !currentRoom || !currentRoom.isAvailable || !currentRoom.isChat"
+              :disabled="!currentRoom || !currentRoom.isAvailable || !currentRoom.isChat"
               @click="sendMessage"
             >
               发送
@@ -119,6 +128,9 @@
           <el-form label-width="80px">
             <el-form-item label="被举报人">
               <span>{{ reportTarget.name || '匿名用户' }}（{{ reportTarget.content ? reportTarget.content.slice(0, 20) : '' }}…）</span>
+              <div v-if="!reportTarget.userId" style="color: #e6a23c; font-size: 12px; line-height: 1.5">
+                匿名消息无法定位发送者，请在下面填写补充描述。
+              </div>
             </el-form-item>
             <el-form-item label="类型">
               <el-select v-model="reportForm.type" style="width: 100%">
@@ -152,6 +164,9 @@ import WebSocketService from '@/utils/websocket'
 import { submitFeedback } from '@/api/feedback'
 import { resolveAvatar } from '@/utils/avatar'
 
+/** 后端把以它开头的消息交给助手处理：不落库、不回显，只广播助手的回复（对应后端 AssistantService.TRIGGER） */
+const ASSISTANT_TRIGGER = '@助手'
+
 export default {
   name: 'ChatRoom',
   data() {
@@ -164,13 +179,11 @@ export default {
       reportSubmitting: false,
       reportTarget: {},
       reportForm: { type: 'TALK', content: '', isAnonymous: false },
-      defaultAvatar: require('@/assets/default-avatar.png'), // 请确保路径正确或使用在线链接
+      defaultAvatar: require('@/assets/default-avatar.png'),
       user: null,
-      admin:null,
       isConnected: false,
-      showDebugInfo: true,
-      connectionError: false, // 添加连接错误状态
-      reconnectTimer: null, // 用于管理重连定时器
+      connectionError: false,
+      sentClientIds: new Set(), // 本次会话里我发出去的消息标识
     }
   },
   computed: {
@@ -179,7 +192,7 @@ export default {
       'getMessages',
       'getOnlineUsers'
     ]),
-    ...mapGetters('seat', ['canAccessChat', 'getActiveReservation']), // 添加活跃预约getter
+    ...mapGetters('seat', ['canAccessChat']),
     currentRoom() {
       return this.getCurrentRoom
     },
@@ -200,7 +213,12 @@ export default {
   methods: {
     resolveAvatar,
     openReport(msg) {
-      this.reportTarget = { userId: msg.userId, name: msg.displayName || msg.nickname || msg.name, content: msg.content, messageId: msg.id }
+      this.reportTarget = {
+        userId: msg.isAnonymous ? null : msg.userId,
+        name: msg.isAnonymous ? null : (msg.displayName || msg.nickname || msg.name),
+        content: msg.content,
+        messageId: msg.id
+      }
       this.reportForm = { type: 'TALK', content: '', isAnonymous: false }
       this.reportDialog = true
     },
@@ -225,6 +243,8 @@ export default {
     ...mapActions('chat', [
       'fetchChatRoom',
       'receiveMessage',
+      'replaceMessage',
+      'removeMessage',
       'updateOnlineUsers',
       'clearCurrentRoomData',
       'fetchChatHistory'
@@ -240,40 +260,75 @@ export default {
       this.$message.error(errorMsg || 'WebSocket连接失败，请刷新页面重试');
     },
     sendMessage() {
-      if (this.messageContent.trim() && this.wsService && this.currentRoom &&
-          this.currentRoom.isAvailable && this.currentRoom.isChat) {
-        const success = this.wsService.sendMessage(this.messageContent, this.isAnonymous)
-        if (success) {
-          this.messageContent = ''
-        } else {
-          this.$message.error('消息发送失败，请检查网络连接')
-        }
+      const text = this.messageContent.trim()
+      if (!text) {
+        this.$message.warning('内容不能为空')
+        return
       }
-    },
-    handleMessage(message) {
-      this.receiveMessage(message)
+      if (text.length > 255) {
+        this.$message.warning('消息最长 255 个字符')
+        return
+      }
+      if (!this.wsService || !this.currentRoom || !this.currentRoom.isAvailable || !this.currentRoom.isChat) {
+        return
+      }
+      const clientId = this.wsService.sendMessage(text, this.isAnonymous)
+      if (!clientId) {
+        this.$message.error('消息发送失败，请检查网络连接')
+        return
+      }
+      this.sentClientIds.add(clientId)
+      if (text.startsWith(ASSISTANT_TRIGGER)) {
+        // 这条消息等不到回显：后端只广播助手的回复。放进"发送中"列表会一直转圈，所以直接清输入框
+        this.messageContent = ''
+        return
+      }
+      // 先以"发送中"的样子插进列表；收到回显同一 clientId 的广播后替换。
+      // 输入框先不清空：被服务端拒绝时内容要保留，方便改了再发。
+      const anonymous = this.isAnonymous
+      this.receiveMessage({
+        clientId: clientId,
+        content: text,
+        isAnonymous: anonymous,
+        pending: true,
+        senderRole: this.isAdmin ? 'ADMIN' : 'USER',
+        time: this.formatTime(new Date()),
+        name: anonymous ? null : (this.user.nickname || this.user.username),
+        avatar: anonymous ? null : this.user.avatar,
+        userId: anonymous ? null : this.user.id
+      })
       this.$nextTick(() => {
         this.scrollToBottom()
       })
     },
-    handleUserList(users) {
-      // 处理用户列表，确保每个用户都有正确的显示名称
-      const processedUsers = users.map(user => {
-        // 如果用户没有displayName，添加一个
-        if (!user.displayName) {
-          // 如果用户名已经包含座位信息(例如 "1层2号 用户名")，则直接使用
-          if (user.username && user.username.match(/\d+层\d+号/)) {
-            user.displayName = user.username;
-          } else {
-            // 否则使用昵称或用户名
-            user.displayName = user.nickname || user.username;
-          }
+    handleMessage(message) {
+      const index = this.messages.findIndex(m => m.clientId && m.clientId === message.clientId)
+      if (index >= 0) {
+        this.replaceMessage({ index, message })
+        // 回显到了才算发送成功：这时才清空输入框（期间用户可能已经又输入了别的内容）
+        if (this.messageContent.trim() === message.content) {
+          this.messageContent = ''
         }
-        return user;
-      });
-
-      console.log('处理后的用户列表:', processedUsers);
-      this.updateOnlineUsers(processedUsers)
+      } else {
+        this.receiveMessage(message)
+      }
+      this.$nextTick(() => {
+        this.scrollToBottom()
+      })
+    },
+    // 服务端的错误回执不带消息标识：按顺序移除最近一条"发送中"的消息，输入框内容保留
+    handleNotice(text) {
+      const index = this.messages.map(m => m.pending === true).lastIndexOf(true)
+      if (index >= 0) {
+        this.removeMessage(index)
+      }
+      this.$message.warning(text || '消息发送失败')
+    },
+    senderName(msg) {
+      return msg.displayName || msg.nickname || msg.name || '用户'
+    },
+    handleUserList(users) {
+      this.updateOnlineUsers(users)
     },
     scrollToBottom() {
       const messageList = this.$refs.messageList
@@ -281,8 +336,9 @@ export default {
         messageList.scrollTop = messageList.scrollHeight
       }
     },
+    // "是不是我发的"只看客户端生成的消息标识：不依赖 userId（匿名消息没有，管理员消息为空）
     isMyMessage(message) {
-      return message.userId === this.user?.id
+      return !!(message.clientId && this.sentClientIds.has(message.clientId))
     },
     formatTime(timestamp) {
       if (!timestamp) return ''
@@ -321,65 +377,27 @@ export default {
       }
 
       this.user = userInfo;
-
-      // 确保我们得到用户ID
-      const userId = this.user.id;
-      if (!userId) {
-        console.warn('用户ID不存在，可能会导致数据库中user_id为0');
-      }
-
       this.connectionError = false;
       this.isConnected = false;
 
-      // 获取当前预约的座位信息
-      const activeReservation = this.getActiveReservation;
-      let displayName = this.user.nickname || this.user.username;
+      // 身份、昵称、头像都由服务端按令牌反查，这里不再传任何身份字段
+      this.wsService = new WebSocketService(this.roomId, this.handleMessage, this.handleUserList);
 
-      // 如果是管理员，添加管理员标识
-      if (this.isAdmin) {
-        displayName = `[管理员] ${displayName}`;
-      }
-      // 如果有活跃预约且不是管理员，添加座位前缀
-      else if (activeReservation && activeReservation.floorNumber && activeReservation.seatNumber) {
-        displayName = `${activeReservation.floorNumber}层${activeReservation.seatNumber}号 ${displayName}`;
-      }
-
-      console.log('创建WebSocket连接，用户信息:', {
-        用户ID: userId,
-        昵称: this.user.nickname,
-        用户名: this.user.username,
-        显示名称: displayName,
-        是否管理员: this.isAdmin,
-        预约信息: !this.isAdmin && activeReservation ? {
-          楼层: activeReservation.floorNumber,
-          座位号: activeReservation.seatNumber
-        } : '无需预约(管理员)'
-      });
-
-      this.wsService = new WebSocketService(
-        this.roomId,
-        userId,
-        displayName,
-        this.user.avatar || '',
-        this.handleMessage,
-        this.handleUserList
-      );
-
-      // 设置错误处理回调
       this.wsService.onError = (errorMsg) => {
         this.connectionError = true;
         this.isConnected = false;
         this.$message.error(errorMsg || 'WebSocket连接失败，请刷新页面重试');
       };
 
-      // 设置连接成功回调
+      this.wsService.onNotice = (text) => {
+        this.handleNotice(text);
+      };
+
       this.wsService.onOpen = () => {
         this.connectionError = false;
         this.isConnected = true;
-        // console.log('WebSocket连接已建立');
       };
 
-      // 执行连接
       this.wsService.connect();
     },
     async loadRoomData() {
@@ -409,7 +427,7 @@ export default {
 
       if (!this.canAccessChat) {
         this.$message.warning('您需要有预约或已签到的座位才能使用聊天室')
-        this.$router.push('/chat')
+        this.$router.push('/chat-rooms')
         return false
       }
 
@@ -417,42 +435,12 @@ export default {
     },
     // 处理用户显示名称
     formatUserName(user) {
-      // 如果用户已经有格式化的显示名称，则直接使用
-      if (user.displayName) {
-        return user.displayName;
-      }
-
-      // 如果用户名已经包含座位信息(例如 "1层2号 用户名")，则直接使用
-      if (user.username && user.username.match(/\d+层\d+号/)) {
-        return user.username;
-      }
-
-      // 否则使用昵称或用户名
-      return user.nickname || user.username;
+      return user.displayName || user.name || user.nickname || user.username;
     },
     // 添加跳转到座位预约页面的方法
     goToSeatReservation() {
       this.$router.push('/seat-reservation');
     },
-  },
-  watch: {
-    // 监听currentRoom数据变化
-    currentRoom: {
-      handler(newRoom) {
-        if (newRoom) {
-          console.log('聊天室数据已更新:');
-          // this.logRoomState();
-        }
-      },
-      deep: true
-    },
-    // 监听在线用户列表变化
-    onlineUsers: {
-      handler(newUsers) {
-        console.log('在线用户列表已更新:', newUsers);
-      },
-      deep: true
-    }
   },
   async created() {
     this.roomId = parseInt(this.$route.params.id)
@@ -490,14 +478,8 @@ export default {
     }
   },
   beforeDestroy() {
-    // 确保在组件销毁前清理所有定时器和连接
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-
+    // 组件销毁时断开连接（心跳与重连定时器由 WebSocketService 自己清理）
     if (this.wsService) {
-      console.log('组件销毁，断开WebSocket连接');
       this.wsService.disconnect();
       this.wsService = null;
     }
@@ -624,6 +606,18 @@ export default {
   font-size: 14px;
   line-height: 1.2;
   margin-bottom: 4px;
+}
+
+.sender-name .el-tag {
+  margin-right: 6px;
+  font-weight: normal;
+}
+
+.pending-hint {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: normal;
+  color: #909399;
 }
 
 .message-time {

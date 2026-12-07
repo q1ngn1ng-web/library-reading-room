@@ -1,52 +1,49 @@
 /**
- * WebSocket服务类 - 处理聊天室WebSocket连接
+ * WebSocket 服务类 —— 聊天室连接、收发与重连。
+ *
+ * 身份由后端验签令牌后反查，这里只负责携带令牌；发送者身份字段（userId、昵称、头像）
+ * 一律不由客户端提供，发出去也没有用。
  */
+
+/** 客户端生成的消息标识：服务端原样回显，用来识别"这条是我发的"（匿名消息与管理员消息都适用） */
+function generateClientId() {
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+}
+
 export default class WebSocketService {
-  constructor(roomId, userId, displayName, avatar, onMessage, onUserList) {
+  constructor(roomId, onMessage, onUserList) {
     this.roomId = roomId;
-    this.userId = userId;
-    this.username = displayName; // 使用displayName作为username传递给后端
-    this.displayName = displayName; // 存储显示名称
-    this.avatar = avatar;
     this.onMessage = onMessage;
     this.onUserList = onUserList;
-    this.onError = null;
-    this.onOpen = null; // 添加连接成功回调
+    this.onError = null;   // 连接级错误：建连失败、重连用尽
+    this.onNotice = null;  // 服务端拒绝了某条消息（只发给发送者）
+    this.onOpen = null;
     this.ws = null;
     this.reconnectAttempts = 0;
     this.maxReconnectAttempts = 5;
-    this.reconnectTimeout = 3000;
+    this.reconnectTimer = null;
     this.heartbeatInterval = null;
-    this.isManualClosed = false; // 添加标志，区分手动关闭和异常关闭
-    this.isConnected = false; // 添加连接状态
+    this.isManualClosed = false; // 区分手动关闭和异常断开
+    this.isConnected = false;
   }
 
   connect() {
     if (this.isManualClosed) {
-      // console.log('WebSocket已手动关闭，不再尝试重连');
       return;
     }
-
     this.isConnected = false;
+
     // 优先使用环境变量；生产环境未配置时按当前页面地址同源推导（经 Nginx /api 反代）
     const baseURL = process.env.VUE_APP_WS_URL
       || (process.env.NODE_ENV === 'production'
         ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api`
         : 'ws://localhost:9090');
 
-    // console.log('用户信息:', {
-    //   roomId: this.roomId,
-    //   userId: this.userId,
-    //   username: this.username,
-    //   displayName: this.displayName,
-    //   avatar: this.avatar
-    // });
-
-    // 按当前路由选择角色 token（身份由后端验签 token 后反查，前端只负责携带）
+    // 按当前路由选择角色令牌（身份由后端验签后反查，前端只负责携带）
     const isAdmin = window.location.pathname.startsWith('/admin');
     const token = localStorage.getItem(isAdmin ? 'admin-token' : 'user-token');
     if (!token) {
-      console.warn('未找到登录token，无法建立WebSocket连接');
+      console.warn('未找到登录令牌，无法建立 WebSocket 连接');
       if (typeof this.onError === 'function') {
         this.onError('未登录或登录已过期');
       }
@@ -54,110 +51,91 @@ export default class WebSocketService {
     }
 
     const wsUrl = `${baseURL}/imserver/${this.roomId}?token=${encodeURIComponent(token)}`;
-    // console.log('WebSocket连接URL:', wsUrl);
-
     try {
       this.ws = new WebSocket(wsUrl);
 
-      this.ws.onopen = (event) => {
-        // console.log('WebSocket connected');
+      this.ws.onopen = () => {
         this.reconnectAttempts = 0;
         this.isConnected = true;
         this.startHeartbeat();
-
-        // 调用连接成功回调
         if (typeof this.onOpen === 'function') {
           this.onOpen();
         }
       };
 
       this.ws.onmessage = (event) => {
+        let data;
         try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'userList') {
-            // Process user list to add displayName property
-            const processedUsers = data.users.map(user => {
-              // 确保每个用户都有displayName属性
-              if (!user.displayName) {
-                // 如果用户名格式是 "楼层号座位号 用户名" 的格式，保留原样
-                if (user.username && user.username.match(/\d+层\d+号/)) {
-                  user.displayName = user.username;
-                } else {
-                  // 否则使用用户昵称或用户名
-                  user.displayName = user.nickname || user.username;
-                }
-              }
-              return user;
-            });
-
-            //console.log('接收到用户列表:', processedUsers);
-            this.onUserList(processedUsers);
-          } else if (data.type === 'message') {
-            // Process message to ensure it has proper displayName
-            if (data.isAnonymous !== true) {
-              if (!data.displayName) {
-                data.displayName = data.nickname || data.username || data.name;
-              }
-            }
-            this.onMessage(data);
-          }
+          data = JSON.parse(event.data);
         } catch (error) {
-          //console.error('WebSocket message parse error:', error);
+          console.error('解析服务端消息失败:', error);
+          return;
+        }
+        if (data.type === 'userList') {
+          // 在线列表里服务端给的名字在 name 字段；补一个统一的 displayName 方便渲染
+          const users = (data.users || []).map(user => ({
+            ...user,
+            displayName: user.displayName || user.name || user.nickname || user.username
+          }));
+          this.onUserList(users);
+        } else if (data.type === 'message') {
+          if (data.isAnonymous !== true && !data.displayName) {
+            data.displayName = data.nickname || data.username || data.name;
+          }
+          this.onMessage(data);
+        } else if (data.type === 'error') {
+          // 服务端拒绝了一条消息（内容为空、超长、发送太快）：只发给发送者
+          if (typeof this.onNotice === 'function') {
+            this.onNotice(data.message || '消息发送失败');
+          }
         }
       };
 
       this.ws.onclose = (event) => {
-        //console.log('WebSocket disconnected', event);
         this.stopHeartbeat();
         this.isConnected = false;
-
-        // 检查是否是正常关闭或手动关闭
+        // 正常关闭（1000）或手动关闭不重连
         if (!this.isManualClosed && (event.code !== 1000 || event.wasClean !== true)) {
           this.reconnect();
-        } else {
-          //console.log('WebSocket正常关闭，不再重连');
         }
       };
 
-      this.ws.onerror = (error) => {
-        //console.error('WebSocket error:', error);
+      this.ws.onerror = () => {
         this.isConnected = false;
-
-        // 调用错误回调
         if (typeof this.onError === 'function') {
-          this.onError('WebSocket连接失败，请检查网络连接');
+          this.onError('WebSocket 连接失败，请检查网络连接');
         }
       };
     } catch (e) {
-      //console.error('WebSocket创建失败:', e);
       this.isConnected = false;
-
-      // 调用错误回调
       if (typeof this.onError === 'function') {
-        this.onError('WebSocket创建失败: ' + e.message);
+        this.onError('WebSocket 连接失败: ' + e.message);
       }
-
       this.reconnect();
     }
   }
 
+  /**
+   * 断线重连：指数退避 1、2、4、8、16 秒，各加 0–1 秒的随机抖动，最多 5 次。
+   * 抖动是为了避免服务重启后所有客户端在同一时刻以同一节奏重连。
+   */
   reconnect() {
     if (this.isManualClosed) {
-      //console.log('WebSocket已手动关闭，不再尝试重连');
       return;
     }
-
-    if (this.reconnectAttempts < this.maxReconnectAttempts) {
-      this.reconnectAttempts++;
-      //console.log(`尝试重连 (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
-      setTimeout(() => this.connect(), this.reconnectTimeout);
-    } else {
-      console.error('WebSocket重连失败，已达到最大重试次数');
-      // 通知用户连接失败
+    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+      console.error('WebSocket 重连失败，已达到最大重试次数');
       if (typeof this.onError === 'function') {
         this.onError('连接服务器失败，请刷新页面重试');
       }
+      return;
     }
+    const delay = 1000 * Math.pow(2, this.reconnectAttempts) + Math.floor(Math.random() * 1000);
+    this.reconnectAttempts++;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, delay);
   }
 
   startHeartbeat() {
@@ -165,7 +143,7 @@ export default class WebSocketService {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         this.ws.send(JSON.stringify({ type: 'heartbeat' }));
       }
-    }, 30000); // 每30秒发送一次心跳
+    }, 30000);
   }
 
   stopHeartbeat() {
@@ -175,32 +153,36 @@ export default class WebSocketService {
     }
   }
 
+  /**
+   * 发送一条聊天消息。
+   * @returns {string|null} 成功时返回这条消息的 clientId（用于识别自己的消息），连接不可用时返回 null
+   */
   sendMessage(content, isAnonymous = false) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      const message = {
+      const clientId = generateClientId();
+      this.ws.send(JSON.stringify({
         type: 'message',
         content: content,
         isAnonymous: isAnonymous,
-        userId: this.userId,
-        username: this.username,  // 保留用户名
-        displayName: this.displayName // 添加显示名称
-      };
-      console.log('发送消息:', message);
-      this.ws.send(JSON.stringify(message));
-      return true;
+        clientId: clientId
+      }));
+      return clientId;
     }
-    return false;
+    return null;
   }
 
   disconnect() {
     this.isManualClosed = true;
     this.stopHeartbeat();
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.ws) {
       try {
-        // 使用正常关闭代码
-        this.ws.close(1000, "Normal closure");
+        this.ws.close(1000, 'Normal closure');
       } catch (e) {
-        console.error('关闭WebSocket时发生错误:', e);
+        console.error('关闭 WebSocket 时发生错误:', e);
       }
       this.ws = null;
     }

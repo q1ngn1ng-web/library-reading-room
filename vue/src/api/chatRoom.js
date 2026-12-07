@@ -40,21 +40,19 @@ export function updateChatRoomChatStatus(id, isChat) {
   })
 }
 
-// 获取所有聊天室
+// 获取所有聊天室（读者端与管理端都要读：不写死身份，由请求拦截器按当前页面推断）
 export function getChatRoomList() {
   return request({
     url: '/chatRoom/list',
-    method: 'get',
-    role: 'user'  // 用户通常也需要查看聊天室列表
+    method: 'get'
   })
 }
 
-// 获取聊天室详情
+// 获取聊天室详情（读者端与管理端都要读）
 export function getChatRoomDetail(id) {
   return request({
     url: `/chatRoom/${id}`,
-    method: 'get',
-    role: 'user'  // 用户需要查看聊天室详情
+    method: 'get'
   })
 }
 
@@ -67,12 +65,11 @@ export function deleteChatRoom(id) {
   })
 }
 
-// 获取聊天室历史消息
+// 获取聊天室历史消息（读者端与管理端都要读）
 export function getChatRoomHistory(roomId, params) {
   return request({
     url: `/chat/history/${roomId}`,
     method: 'get',
-    role: 'user',
     params
   })
 }
