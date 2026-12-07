@@ -5,4 +5,4 @@
 - [ ] 1.2 回归检查依赖 `seatNumber` 的 getter（occupiedSeat/reservedSeat）与详情弹窗字段（0.5h）
       验证：预约→签到→退座全流程界面状态正确
 - [ ] 1.3 验收留痕并归档（0.5h）
-      验证：proposal 验收 3 条在 http://124.223.80.145 逐项确认
+      验证：proposal 验收 3 条在线上环境逐项确认

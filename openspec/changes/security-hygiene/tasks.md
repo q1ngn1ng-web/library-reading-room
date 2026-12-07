@@ -52,7 +52,7 @@
 
 ## 验收记录（2026-12-07）
 
-**部署**：194 个单测全绿（改前 41）→ 打包 → 备份（全库 `mysqldump`、旧 jar、nginx 站点配置、上传目录，均在 `~/rr-backups/`）→ nginx 增加 `location /files/` 转发并 `nginx -t` 通过 → 重启 `reading-room` → 执行 `scripts/sql/2026-12-07-avatar-normalize.sql`（执行前 `user/admin/chat_message` 三张表 57/4/33 行全部是旧写法，执行后全部为 `/files/...`；15 行指向不存在或非图片文件的记录改为默认头像）。
+**部署**：194 个单测全绿（改前 41）→ 打包 → 备份（全库 `mysqldump`、旧 jar、nginx 站点配置、上传目录（服务器备份目录））→ nginx 增加 `location /files/` 转发并 `nginx -t` 通过 → 重启 `reading-room` → 执行 `scripts/sql/2026-12-07-avatar-normalize.sql`（执行前 `user/admin/chat_message` 三张表 57/4/33 行全部是旧写法，执行后全部为 `/files/...`；15 行指向不存在或非图片文件的记录改为默认头像）。
 
 验收用的临时管理员直接入库、临时用户走注册接口，测完后连同测试预约、测试消息、Redis 测试键、上传文件一并清理；表行数回到测试前（user 57 / admin 4 / chat_message 33 / reservation 41 / seat 600）。
 

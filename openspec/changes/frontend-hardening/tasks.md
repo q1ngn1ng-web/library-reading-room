@@ -95,7 +95,7 @@
 
 ### 发布与线上冒烟
 
-- 发布前的线上 `vue/dist` 备份：`~/rr-backups/vue-dist-before-final-20261208-000217.tar.gz`
+- 发布前的线上 `vue/dist` 已备份到服务器的备份目录（文件名 `vue-dist-before-final-20261208-000217.tar.gz`）
 - 发布包目录：`/tmp/rr-dist-release`（不带 source map）。先在带 map 的已测版本上关掉 source map 重打，逐文件比对确认只差 `sourceMappingURL` 注释与资源哈希；之后修掉下面说的"@助手"回归又重打了一次，四组用例都是在这个最终包上跑的
 - 线上冒烟（80 端口与 8800 白名单端口）：共 20 项，失败 0 项
   - 覆盖：登录页与验证码图片、管理端看板与头像、举报管理列表、聊天室（经 Nginx 的 WebSocket 升级与历史消息）、读者端首页；两处都没有控制台错误
