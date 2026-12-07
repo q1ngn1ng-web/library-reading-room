@@ -1,16 +1,19 @@
 package com.example.controller;
 
 import com.example.common.Result;
-import com.example.entity.ChatMessage;
+import com.example.common.AdminOnly;
+import com.example.dto.ChatMessageView;
 import com.example.service.ChatMessageService;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
-import com.example.common.AdminOnly;
+import java.util.List;
 
 /**
-*  描述：群组聊天相关接口
-*/
+ * 聊天消息的读取接口：只有"按房间取最近消息"这一条，带条数上限。
+ * 原先的全量列表、分页、按 id 增删改接口没有任何客户端使用，已删除——
+ * 留着一个能把整张消息表拉走的接口，等于多送一个数据泄露的出口。
+ */
 @RestController
 @RequestMapping(value = "/chat")
 public class ChatMessageController {
@@ -18,20 +21,7 @@ public class ChatMessageController {
     @Resource
     private ChatMessageService chatMessageService;
 
-    /**
-     * 描述：新增
-     */
-    @AdminOnly
-    @PostMapping("/{id}")
-    public Result add(@RequestBody ChatMessage chat) {
-
-        chatMessageService.add(chat);
-        return Result.success(chat);
-    }
-
-    /**
-     * 描述：根据ID删除
-     */
+    /** 管理员删除一条消息（处理违规内容） */
     @AdminOnly
     @DeleteMapping("/{id}")
     public Result delete(@PathVariable Integer id) {
@@ -40,49 +30,16 @@ public class ChatMessageController {
     }
 
     /**
-     * 描述：更新
+     * 某房间的历史消息：默认最近 20 条，单次最多 100 条。
+     * 匿名消息不带发送者的昵称、标识与头像。
      */
-    @AdminOnly
-    @PutMapping("/{id}")
-    public Result update(@RequestBody ChatMessage chat) {
-
-        chatMessageService.update(chat);
-        return Result.success();
-    }
-
-    /**
-     * 描述：根据ID查询
-     */
-    @GetMapping("/{id}")
-    public Result detail(@PathVariable Integer id) {
-        ChatMessage chat = chatMessageService.findById(id);
-        return Result.success(chat);
-    }
-
-    /**
-     * 描述：查询所有
-     */
-    @GetMapping
-    public Result all() {
-        return Result.success(chatMessageService.findAll());
-    }
-
-    /**
-     * 描述：分页查询
-     */
-    @PostMapping("/page")
-    public Result page(@RequestBody ChatMessage search,
-                       @RequestParam(defaultValue = "1") Integer pageNum,
-            @RequestParam(defaultValue = "5") Integer pageSize) {
-        return Result.success(chatMessageService.findPage(search, pageNum, pageSize));
-    }
-
     @GetMapping("/history/{roomId}")
     public Result getHistoryMessages(
             @PathVariable Integer roomId,
             @RequestParam(required = false, defaultValue = "20") Integer limit,
             @RequestParam(required = false, defaultValue = "0") Integer offset) {
-        return Result.success(chatMessageService.getRoomMessages(roomId, offset, limit));
+        List<ChatMessageView> messages = chatMessageService.getRoomMessages(roomId, offset, limit);
+        return Result.success(messages);
     }
 
 }

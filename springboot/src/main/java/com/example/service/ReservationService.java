@@ -59,6 +59,12 @@ public interface ReservationService {
     PageInfo<Reservation> getReservationHistory(Integer userId, Integer page, Integer size, Integer status);
 
     /**
+     * 只读判定：用户当前是否持有有效预约（已预约未超时，或已签到且时段未结束）。
+     * 聊天室准入与定时踢人用它，保证与预约接口的结论一致。不触发结算。
+     */
+    boolean hasValidReservation(Integer userId);
+
+    /**
      * Check for timeout reservations and update their status
      */
     void checkTimeoutReservations();

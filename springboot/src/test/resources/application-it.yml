@@ -1,0 +1,24 @@
+# 集成测试专用配置：指向一个可以整个清空的库（库名必须以 _it 结尾）。
+# 需要的环境变量：IT_DB_URL、IT_DB_USERNAME、IT_DB_PASSWORD。
+spring:
+  datasource:
+    url: ${IT_DB_URL}
+    username: ${IT_DB_USERNAME}
+    password: ${IT_DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # 集成测试的库每次都从空库开始：必须真的执行 V1，而不是打基线跳过
+    baseline-on-migrate: false
+  redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6379}
+    password: ${REDIS_PASSWORD:}
+
+# 头像存储改到 target 下，测试不碰运行目录
+file:
+  storage-dir: ${IT_STORAGE_DIR:target/it-file/}
+
+jwt:
+  secret: ${JWT_SECRET:integration-test-secret-not-for-production}

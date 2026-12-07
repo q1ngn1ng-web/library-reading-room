@@ -3,6 +3,7 @@ package com.example.dao;
 import com.example.entity.Feedback;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 import org.springframework.stereotype.Repository;
 import tk.mybatis.mapper.common.Mapper;
 
@@ -37,4 +38,8 @@ public interface FeedbackDao extends Mapper<Feedback> {
 
     @Select("select count(*) from feedback where status = 0")
     int countPending();
+
+    /** 用户被删除后，他提交的举报按匿名保留：举报人置空 */
+    @Update("update feedback set reporter_id = null where reporter_id = #{reporterId}")
+    int clearReporter(@Param("reporterId") Integer reporterId);
 }

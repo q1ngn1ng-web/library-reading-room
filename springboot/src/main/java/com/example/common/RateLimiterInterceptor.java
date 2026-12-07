@@ -2,7 +2,7 @@ package com.example.common;
 
 import cn.hutool.log.Log;
 import cn.hutool.log.LogFactory;
-import com.revinate.guava.util.concurrent.RateLimiter;
+import com.google.common.util.concurrent.RateLimiter;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -28,7 +28,7 @@ public class RateLimiterInterceptor implements HandlerInterceptor {
 
 
     /**
-     * 令牌桶全局限流 50 QPS。快速失败：拿不到令牌立即返回 429，
+     * 令牌桶全局限流（QPS 见上方 limiter）。快速失败：拿不到令牌立即返回 429，
      * 不排队（阻塞式 acquire 会把过载传导给所有请求方）。
      */
     @Override

@@ -3,6 +3,8 @@ package com.example.controller;
 import cn.hutool.core.lang.Dict;
 import cn.hutool.core.util.StrUtil;
 import com.example.common.JwtTokenUtils;
+import com.example.common.AuthContext;
+import com.example.common.AuthPrincipal;
 import com.example.common.Result;
 import com.example.common.WebSocketServer;
 import com.example.dao.FeedbackDao;
@@ -48,7 +50,11 @@ public class FeedbackController {
     /** 读者提交举报 */
     @PostMapping("/feedback")
     public Result submit(@RequestBody Feedback feedback, HttpServletRequest request) {
-        Integer reporterId = (Integer) request.getAttribute("userId");
+        AuthPrincipal principal = AuthContext.currentUser(request);
+        if (principal == null) {
+            return Result.error("请使用读者账号提交或查看举报");
+        }
+        Integer reporterId = principal.getId();
         if (reporterId == null) {
             return Result.error("未登录或会话已过期");
         }
@@ -99,7 +105,11 @@ public class FeedbackController {
     /** 读者查看自己的举报与处理结果 */
     @GetMapping("/feedback/my")
     public Result my(HttpServletRequest request) {
-        Integer reporterId = (Integer) request.getAttribute("userId");
+        AuthPrincipal principal = AuthContext.currentUser(request);
+        if (principal == null) {
+            return Result.error("请使用读者账号提交或查看举报");
+        }
+        Integer reporterId = principal.getId();
         if (reporterId == null) {
             return Result.error("未登录或会话已过期");
         }
@@ -146,7 +156,11 @@ public class FeedbackController {
         upd.setId(body.getId());
         upd.setStatus(body.getStatus());
         upd.setHandleNote(body.getHandleNote());
-        upd.setHandledBy((Integer) request.getAttribute("userId"));
+        AuthPrincipal admin = AuthContext.currentAdmin(request);
+        if (admin == null) {
+            return Result.error("只有管理员可以处理举报");
+        }
+        upd.setHandledBy(admin.getId());
         upd.setHandledAt(new Date());
         feedbackDao.updateByPrimaryKeySelective(upd);
 

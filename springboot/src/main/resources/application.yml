@@ -33,13 +33,40 @@ spring:
       mail.smtp.timeout: 8000
   servlet:
     multipart:
-      max-file-size: 100MB
-      max-request-size: 100MB
+      # 只用于头像上传：单文件 2MB（与 AvatarFileService 的校验一致），整个请求留一点头部余量
+      max-file-size: 2MB
+      max-request-size: 3MB
+      # 解析推迟到控制器取文件时：超限异常才会落在接口层，由 GlobalExceptionHandler 返回明确提示
+      resolve-lazily: true
+  # 表结构版本化：db/migration 下按版本号排列的迁移在启动时自动执行
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # 对已有数据的库（没有历史表的旧库）第一次启动时只打一条"基线=1"的记录，不重放 V1
+    baseline-on-migrate: true
+    baseline-version: 1
+    baseline-description: 线上结构基线
+    # 回滚到旧版本的包时，库里可能已经执行过新版本的迁移，而旧包里没有这些文件。
+    # 实测（2026-12-07）：旧包缺的是"比它更新的迁移"，Flyway 8.5 默认就容忍（ignoreFutureMigrations 默认 true），
+    # 回滚演练中第一次发布的包在已执行 V2 的库上正常启动。
+    # 这里再显式打开 ignore-missing-migrations：把容忍范围扩大到"任何已应用但本地缺失的迁移"，
+    # 让回滚前提不依赖某个版本的默认值。代价：有人删掉已应用过的迁移文件时，启动不会报错。
+    ignore-missing-migrations: true
+
+# 头像文件的存储目录（相对工作目录）与容量上限
+file:
+  storage-dir: ${FILE_STORAGE_DIR:./file/}
+  max-storage-mb: 256
 
 # 配置mybatis实体和xml映射
 mybatis:
   mapper-locations: classpath:mapper/*.xml
   type-aliases-package: com.example.entity
+  configuration:
+    # 下划线列名自动映射成驼峰属性（room_id → roomId）。
+    # 不开时，手写的 select * 会让带下划线的列静默变成 null——查询不报错，字段却是空的，最难发现。
+    # 通用 Mapper 生成的查询自带"列 → 属性"映射，不受这个开关影响。
+    map-underscore-to-camel-case: true
 
 # JWT 签名密钥：必须通过环境变量 JWT_SECRET 注入，留空则启动失败（fail-fast）
 jwt:

@@ -24,7 +24,7 @@
                 and r.start_time &lt;= #{params.endDate}
             </if>
             <if test="params != null and params.floorNumber != null">
-                and r.floor_number = #{params.floorNumber}
+                and exists (select 1 from seat s where s.id = r.seat_id and s.room_id = #{params.floorNumber})
             </if>
         </where>
         order by r.start_time desc

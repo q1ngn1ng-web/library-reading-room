@@ -15,6 +15,9 @@ public class ChatRoomController {
     @Resource
     private ChatRoomService chatRoomService;
 
+    @Resource
+    private com.example.common.ws.RoomRegistry roomRegistry;
+
     @AdminOnly
     @PostMapping
     public Result createRoom(@RequestBody ChatRoom room) {
@@ -43,12 +46,24 @@ public class ChatRoomController {
 
     @GetMapping("/list")
     public Result getAllRooms() {
-        return Result.success(chatRoomService.findAll());
+        List<ChatRoom> rooms = chatRoomService.findAll();
+        rooms.forEach(this::withOnlineCount);
+        return Result.success(rooms);
     }
 
     @GetMapping("/{id}")
     public Result getRoomDetail(@PathVariable Integer id) {
-        return Result.success(chatRoomService.findById(id));
+        return Result.success(withOnlineCount(chatRoomService.findById(id)));
+    }
+
+    /**
+     * 房间的在线人数以登记组件为准。chat_room.currentUser 这一列不再维护（保留列，等下次结构迁移时删除）。
+     */
+    private ChatRoom withOnlineCount(ChatRoom room) {
+        if (room != null) {
+            room.setCurrentUser(roomRegistry.size(room.getId()));
+        }
+        return room;
     }
 
     /**

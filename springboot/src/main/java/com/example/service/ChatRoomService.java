@@ -8,7 +8,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.annotation.Resource;
-import javax.annotation.PostConstruct;
 import java.util.List;
 
 @Service
@@ -17,27 +16,6 @@ public class ChatRoomService {
 
     @Resource
     private ChatRoomDao chatRoomDao;
-
-    /**
-     * 初始化时修复所有负数的用户计数
-     */
-    @PostConstruct
-    public void init() {
-        int fixed = fixNegativeUserCounts();
-        if (fixed > 0) {
-            log.info("系统启动时修复了 {} 个聊天室的负数用户计数", fixed);
-        }
-    }
-
-    /**
-     * 修复负数的用户计数
-     *
-     * @return 修复的记录数
-     */
-    @Transactional
-    public int fixNegativeUserCounts() {
-        return chatRoomDao.fixNegativeUserCounts();
-    }
 
     public ChatRoom createRoom(ChatRoom room) {
         room.setIsAvailable(true);
@@ -61,29 +39,6 @@ public class ChatRoomService {
         room.setId(roomId);
         room.setIsChat(chatStatus);
         chatRoomDao.updateByPrimaryKeySelective(room);
-    }
-
-    @Transactional
-    public void updateCurrentUser(Integer roomId, int increment) {
-        chatRoomDao.updateCurrentUser(roomId, increment);
-    }
-
-    /**
-     * 增加聊天室当前用户数
-     *
-     * @param roomId 聊天室ID
-     */
-    public void incrementUserCount(Integer roomId) {
-        updateCurrentUser(roomId, 1);
-    }
-
-    /**
-     * 减少聊天室当前用户数
-     *
-     * @param roomId 聊天室ID
-     */
-    public void decrementUserCount(Integer roomId) {
-        updateCurrentUser(roomId, -1);
     }
 
     public List<ChatRoom> findAll() {

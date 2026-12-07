@@ -1,85 +1,67 @@
 package com.example.controller;
 
-import cn.hutool.core.io.FileUtil;
-import cn.hutool.core.util.StrUtil;
 import com.example.common.Result;
-import com.example.common.ServerConfig;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.example.service.AvatarFileService;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import javax.servlet.http.HttpServletResponse;
-import java.io.OutputStream;
-import java.net.URLEncoder;
-import java.util.List;
+import javax.annotation.Resource;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.Map;
 
 /**
- *  文件上传接口
+ * 头像文件的上传与下载。
+ * 下载只按完整文件名返回、只返回图片类型，并且禁止浏览器嗅探类型；
+ * 它对外公开（img 标签发请求时带不了令牌头），所以不能留下任何能探测服务器文件的口子。
  */
 @RestController
 @RequestMapping("/files")
 public class FileController {
 
-    @Autowired
-    private ServerConfig serverConfig;
-    // 文件上传存储路径
-    private static final String filePath = System.getProperty("user.dir") + "/file/";
-    // 动态获取 BaseUrl（非静态方法）
-    public String getFileBaseUrl() {
-        return serverConfig.getFileBaseUrl();
-    }
+    private static final Map<String, String> IMAGE_TYPES = Map.of(
+            "png", "image/png",
+            "jpg", "image/jpeg",
+            "jpeg", "image/jpeg",
+            "gif", "image/gif");
+
+    @Resource
+    private AvatarFileService avatarFileService;
 
     /**
-     * 文件上传
+     * 上传头像，返回可访问的相对路径 /files/{文件名}
      */
     @PostMapping("/upload")
-    public Result upload(MultipartFile file) {
-        synchronized (FileController.class) {
-            // 获取当前时间戳
-            String flag = System.currentTimeMillis() + "";
-            // 获取原始文件名（就是你上传的文件本身的名字）
-            String fileName = file.getOriginalFilename();
-            try {
-                // 如果没有file文件夹，会给你在项目根目录下创建一个file文件夹
-                if (!FileUtil.isDirectory(filePath)) {
-                    FileUtil.mkdir(filePath);
-                }
-                // 文件存储形式：时间戳-文件名
-                FileUtil.writeBytes(file.getBytes(), filePath + flag + "-" + fileName);
-                System.out.println(fileName + "--上传成功");
-                Thread.sleep(1L);
-            } catch (Exception e) {
-                System.err.println(fileName + "--文件上传失败");
-            }
-            return Result.success(getFileBaseUrl() + flag + "-" + fileName);
-        }
+    public Result upload(@RequestParam("file") MultipartFile file) {
+        return Result.success(avatarFileService.store(file));
     }
-
 
     /**
-     * 获取文件
+     * 按完整文件名取回图片；名字不合规、不是图片类型或文件不存在，一律 404 且响应体为空
      */
-    @GetMapping("/{flag}")
-    public void avatarPath(@PathVariable String flag, HttpServletResponse response) {
-        if (!FileUtil.isDirectory(filePath)) {
-            FileUtil.mkdir(filePath);
+    @GetMapping("/{name}")
+    public ResponseEntity<FileSystemResource> download(@PathVariable String name) {
+        Path path = avatarFileService.find(name);
+        MediaType type = contentTypeOf(name);
+        if (path == null || type == null) {
+            return ResponseEntity.notFound().build();
         }
-        OutputStream os;
-        List<String> fileNames = FileUtil.listFileNames(filePath);
-        String avatar = fileNames.stream().filter(name -> name.contains(flag)).findAny().orElse("");
-        try {
-            if (StrUtil.isNotEmpty(avatar)) {
-                response.addHeader("Content-Disposition", "attachment;filename=" + URLEncoder.encode(avatar, "UTF-8"));
-                response.setContentType("application/octet-stream");
-                byte[] bytes = FileUtil.readBytes(filePath + avatar);
-                os = response.getOutputStream();
-                os.write(bytes);
-                os.flush();
-                os.close();
-            }
-        } catch (Exception e) {
-            System.out.println("文件下载失败");
-        }
+        return ResponseEntity.ok()
+                .contentType(type)
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Cache-Control", "public, max-age=86400")
+                .body(new FileSystemResource(path));
     }
 
+    private static MediaType contentTypeOf(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot < 0) {
+            return null;
+        }
+        String type = IMAGE_TYPES.get(name.substring(dot + 1).toLowerCase(Locale.ROOT));
+        return type == null ? null : MediaType.parseMediaType(type);
+    }
 }

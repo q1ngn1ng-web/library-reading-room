@@ -26,21 +26,27 @@
 | 后端 | Java 17、Spring Boot 2.7、MyBatis（XML + 通用 Mapper）、PageHelper |
 | 实时通信 | 原生 WebSocket（`@ServerEndpoint` 多房间会话管理） |
 | 认证 | JWT（java-jwt）+ 拦截器双角色校验、easy-captcha 验证码 |
-| 其他 | Guava RateLimiter 接口限流、`@Scheduled` 定时任务、全局异常处理 |
+| 其他 | Guava RateLimiter 接口限流、`@Scheduled` 定时任务、全局异常处理、Flyway 表结构迁移 |
 | 前端 | Vue 2.6、Vue Router、Vuex、Element UI、Axios |
 | 数据库 | MySQL 8.0 |
+| 缓存 | Redis（验证码、登录失败锁定、改密后旧令牌失效、用户缓存） |
 
 ## 项目结构
 
 ```
-├── library_room.sql          # 数据库初始化脚本（含演示数据）
 ├── springboot/               # 后端
-│   └── src/main/java/com/example
-│       ├── controller/       # 接口层
-│       ├── service/          # 业务层（含定时任务）
-│       ├── dao/              # 数据访问层（MyBatis）
-│       ├── entity/           # 实体与枚举
-│       └── common/           # JWT、WebSocket、限流、CORS 等基础组件
+│   └── src/main
+│       ├── java/com/example
+│       │   ├── controller/       # 接口层
+│       │   ├── service/          # 业务层（含定时任务）
+│       │   ├── dao/              # 数据访问层（MyBatis）
+│       │   ├── entity/           # 实体与枚举
+│       │   ├── common/           # JWT、WebSocket、限流、CORS 等基础组件
+│       │   └── tools/            # 开发工具（演示数据写入）
+│       └── resources
+│           ├── db/migration/     # Flyway 表结构迁移（V1 起，应用启动时自动执行）
+│           └── mapper/           # MyBatis XML
+├── scripts/                  # 压测、数据归一化等脚本
 └── vue/                      # 前端（Vue2 + Element UI）
     └── src
         ├── views/            # 用户端 / 管理端页面
@@ -50,18 +56,20 @@
 
 ## 快速开始
 
-环境要求：JDK 17+、Node 14+、MySQL 8.0+
+环境要求：JDK 17+、Maven 3.8+、Node 14+、MySQL 8.0+、Redis 6+
 
 ```bash
-# 1. 初始化数据库
-mysql -uroot -p -e "CREATE DATABASE library_room DEFAULT CHARACTER SET utf8mb4"
-mysql -uroot -p library_room < library_room.sql
+# 1. 建一个空库即可：表结构由后端启动时的 Flyway 迁移自动创建，不需要导入任何 SQL
+mysql -uroot -p -e "CREATE DATABASE library_room DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"
 
-# 2. 启动后端（敏感配置通过环境变量注入；JWT_SECRET 未配置会拒绝启动）
+# 2. 写入演示数据（1 个管理员 + 2 个用户 + 楼层与座位；口令随机生成，只打印这一次）
 cd springboot
+DB_USERNAME=root DB_PASSWORD=你的密码 mvn -q spring-boot:run -Dapp.main-class=com.example.tools.SeedDemoData
+
+# 3. 启动后端（敏感配置通过环境变量注入；JWT_SECRET 未配置会拒绝启动）
 DB_USERNAME=root DB_PASSWORD=你的密码 JWT_SECRET=本地开发随意一串字符 mvn spring-boot:run
 
-# 3. 启动前端
+# 4. 启动前端
 cd ../vue
 npm install
 npm run serve        # 默认 http://localhost:8080
@@ -72,8 +80,11 @@ npm run serve        # 默认 http://localhost:8080
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | 数据库地址/端口/库名 | `localhost` / `3306` / `library_room` |
 | `DB_USERNAME` / `DB_PASSWORD` | 数据库账号/密码 | `root` / 空 |
 | `JWT_SECRET` | JWT 签名密钥（**必填，未配置拒绝启动**） | 无 |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | Redis：验证码、登录失败锁定、改密后旧令牌失效都依赖它 | `localhost` / `6379` / 空 |
 
-**演示账号**（密码均为 `123456`）：管理员 `admin`，普通用户 `20230001`
+**演示账号**：第 2 步会打印随机生成的口令（管理员 `admin`，用户 `20230001`、`20230002`）。仓库里不存放任何口令。
+
+**表结构变更**：只改 `springboot/src/main/resources/db/migration/` 下的迁移文件（版本号递增），应用启动时自动执行；不要手工改库。
 
 ## 已知问题与 Roadmap
 

@@ -1,7 +1,9 @@
 package com.example.controller;
 
+import cn.hutool.core.util.ObjectUtil;
 import com.example.common.JwtTokenUtils;
 import com.example.common.Result;
+import com.example.dto.AdminProfileUpdateRequest;
 import com.example.entity.Admin;
 import com.example.service.AdminService;
 import org.springframework.web.bind.annotation.*;
@@ -28,29 +30,20 @@ public class AdminController {
         return Result.success(loginAdmin);
     }
 
-    /**
-     * 修改密码
-     */
+    /** 本人改密：复核原密码后写入新密码；此前签发的令牌随之失效 */
     @PostMapping("/password")
-    public Result updatePassword(@RequestBody Admin admin) {
-        if (admin.getPassword() == null || admin.getPassword().trim().isEmpty()) {
+    public Result updatePassword(@RequestBody Admin body) {
+        if (body == null || body.getPassword() == null || body.getPassword().trim().isEmpty()) {
             return Result.error("原密码不能为空");
         }
-        if (admin.getNewPassword() == null || admin.getNewPassword().trim().isEmpty()) {
+        if (body.getNewPassword() == null || body.getNewPassword().trim().isEmpty()) {
             return Result.error("新密码不能为空");
         }
         Admin currentAdmin = JwtTokenUtils.getCurrentAdmin();
         if (currentAdmin == null) {
             return Result.error("token验证失效，请重新登陆");
         }
-        // 原密码服务端复核（BCrypt matches）
-        if (!adminService.checkOldPassword(currentAdmin.getId(), admin.getPassword())) {
-            return Result.error("原密码输入错误");
-        }
-        Admin upd = new Admin();
-        upd.setId(currentAdmin.getId());
-        upd.setPassword(admin.getNewPassword());
-        adminService.update(upd); // update 内统一做 BCrypt 编码
+        adminService.changePassword(currentAdmin.getId(), body.getPassword(), body.getNewPassword());
         return Result.success();
     }
 
@@ -87,11 +80,18 @@ public class AdminController {
     }
 
     /**
-     * 更新管理员信息
+     * 更新管理员本人的资料（昵称、头像）。只能改自己这条：路径里的 id 必须是当前登录的管理员
      */
     @PutMapping("/update/{id}")
-    public Result update(@RequestBody Admin admin) {
-        adminService.update(admin);
+    public Result update(@PathVariable Integer id, @RequestBody AdminProfileUpdateRequest req) {
+        Admin currentAdmin = JwtTokenUtils.getCurrentAdmin();
+        if (currentAdmin == null) {
+            return Result.error("token验证失效，请重新登陆");
+        }
+        if (!currentAdmin.getId().equals(id)) {
+            return Result.error("只能修改本人的资料");
+        }
+        adminService.updateProfile(id, req);
         return Result.success();
     }
 
@@ -105,14 +105,15 @@ public class AdminController {
     }
 
     /**
-     * 上传头像
+     * 上传头像：只更新当前管理员的头像字段，返回相对路径 /files/{文件名}
      */
     @PostMapping("/avatar")
     public Result uploadAvatar(@RequestParam("file") MultipartFile file) {
-        String avatarUrl = adminService.uploadAvatar(file);
         Admin currentAdmin = JwtTokenUtils.getCurrentAdmin();
-        currentAdmin.setAvatar(avatarUrl);
-        adminService.update(currentAdmin);
+        if (currentAdmin == null) {
+            return Result.error("token验证失效，请重新登陆");
+        }
+        String avatarUrl = adminService.updateAvatar(currentAdmin.getId(), file);
         return Result.success(avatarUrl);
     }
 }

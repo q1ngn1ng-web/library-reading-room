@@ -8,7 +8,7 @@ on:
 
 jobs:
   backend:
-    name: 后端构建与测试（JDK17 + MySQL 容器待引入，当前纯单测）
+    name: 后端单元测试（JDK17）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +20,44 @@ jobs:
           cache: maven
       - name: 单元测试
         run: mvn -B test --file springboot/pom.xml
+
+  integration:
+    name: 后端集成测试（MySQL 8 真实库：映射往返 + Flyway 迁移）
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: library_room_it
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      # 集成测试会把这个库整个重建（库名以 _it 结尾才会被允许），所以给一个专用库
+      IT_DB_URL: 'jdbc:mysql://127.0.0.1:3306/library_room_it?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=GMT%2b8&allowPublicKeyRetrieval=true'
+      IT_DB_USERNAME: root
+      IT_DB_PASSWORD: root
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: 单元测试 + 集成测试
+        run: mvn -B -Pit verify --file springboot/pom.xml
+      - name: 上传覆盖率报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: springboot/target/site/jacoco
 
   frontend:
     name: 前端构建（Node 20）

@@ -10,8 +10,9 @@ import java.util.List;
 @Repository
 public interface ChatMessageDao extends Mapper<ChatMessage> {
 
-    List<ChatMessage> findBySearch(@Param("search") ChatMessage search);
-
+    /**
+     * 某房间的消息，按时间倒序分页。size 由调用方限制上限，SQL 这里不再兜底。
+     */
     List<ChatMessage> findByRoomId(@Param("roomId") Integer roomId,
             @Param("page") Integer page,
             @Param("size") Integer size);

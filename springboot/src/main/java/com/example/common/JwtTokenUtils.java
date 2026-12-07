@@ -28,13 +28,20 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * JWT 工具：统一使用服务端独立密钥签发与验签（密钥经环境变量 JWT_SECRET 注入），
- * payload 携带 userId（audience）与 role（claim：user/admin）。
+ * payload 携带 userId（audience）、role（claim：user/admin）与 pwdv（签发时的口令版本号）。
  * REST 拦截器与 WebSocket 握手共用 verifyToken，身份以 token 为准。
+ *
+ * 令牌本身是无状态的：签出去之后在过期前一直有效。改了密码也没法让已经发出去的令牌作废。
+ * 所以每次签发时记下"当时的口令版本"，验签时再和库里的当前版本比一次：改密或重置时把版本加一，
+ * 旧令牌记录的版本就对不上了，等于被吊销。
  */
 @Component
 public class JwtTokenUtils {
 
     private static final Logger log = LoggerFactory.getLogger(JwtTokenUtils.class);
+
+    /** 口令版本声明名 */
+    private static final String CLAIM_PASSWORD_VERSION = "pwdv";
 
     private static UserService staticUserService;
     private static AdminService staticAdminService;
@@ -71,22 +78,71 @@ public class JwtTokenUtils {
     }
 
     /**
-     * 生成 token：audience 存 userId，claim 存角色
+     * 生成 token：audience 存 userId，claim 存角色与当前口令版本
      */
     public static String genToken(Integer userId, String role) {
         return JWT.create()
                 .withAudience(userId.toString())
                 .withClaim("role", role)
+                .withClaim(CLAIM_PASSWORD_VERSION, versionOrZero(currentPasswordVersion(role, userId)))
                 .withExpiresAt(DateUtil.offsetHour(new Date(), EXPIRE_HOURS))
                 .sign(Algorithm.HMAC256(SECRET));
     }
 
     /**
-     * 验签并解析 token。验签失败抛出 JWTVerificationException。
+     * 验签并解析 token，同时确认签发之后口令没有被改过。
+     * 验签失败抛出 JWTVerificationException；口令已变更同样抛 JWTVerificationException（子类 TokenRevokedException）。
      */
     public static DecodedJWT verifyToken(String token) {
         JWTVerifier verifier = JWT.require(Algorithm.HMAC256(SECRET)).build();
-        return verifier.verify(token);
+        DecodedJWT jwt = verifier.verify(token);
+        Integer tokenVersion = jwt.getClaim(CLAIM_PASSWORD_VERSION).asInt();
+        Integer currentVersion = currentPasswordVersion(getTokenRole(jwt), getTokenUserId(jwt));
+        if (currentVersion != null && currentVersion.intValue() != versionOrZero(tokenVersion)) {
+            throw new TokenRevokedException("口令已变更，请重新登录");
+        }
+        return jwt;
+    }
+
+    /**
+     * 口令被修改、重置或账号被删除时调用：版本加一，该账号此前签发的所有令牌随即失效。
+     * Redis 不可用时递增会丢失，那些旧令牌在过期前（最长 4 小时）仍然有效——记 ERROR 以便排查。
+     */
+    public static void bumpPasswordVersion(String role, Integer id) {
+        if (staticRedis == null) {
+            return;
+        }
+        try {
+            staticRedis.opsForValue().increment(passwordVersionKey(role, id));
+        } catch (Exception e) {
+            log.error("口令版本递增失败（Redis 不可用）：{} {} 的旧令牌在 Redis 恢复前仍可能有效: {}",
+                    role, id, e.getMessage());
+        }
+    }
+
+    /**
+     * 账号当前的口令版本，没有记录视为 0。
+     * Redis 不可用时返回 null：调用方据此跳过版本比对（放行），不因为缓存故障把所有人踢下线。
+     */
+    static Integer currentPasswordVersion(String role, Integer id) {
+        if (staticRedis == null) {
+            return null;
+        }
+        try {
+            String value = staticRedis.opsForValue().get(passwordVersionKey(role, id));
+            return value == null ? 0 : Integer.parseInt(value);
+        } catch (Exception e) {
+            log.warn("读取口令版本失败（Redis 不可用），跳过令牌吊销检查: {} {}: {}", role, id, e.getMessage());
+            return null;
+        }
+    }
+
+    private static int versionOrZero(Integer version) {
+        return version == null ? 0 : version;
+    }
+
+    private static String passwordVersionKey(String role, Integer id) {
+        return "auth:pwdv:" + role + ":" + id;
     }
 
     public static Integer getTokenUserId(DecodedJWT jwt) {
@@ -103,11 +159,11 @@ public class JwtTokenUtils {
      * 用户信息走 Redis 缓存（TTL 30min，写路径主动失效），未命中回查数据库。
      */
     public static User getCurrentUser() {
-        HttpServletRequest request = currentRequest();
-        if (request == null || !"user".equals(request.getAttribute("userRole"))) {
+        AuthPrincipal principal = AuthContext.current(currentRequest());
+        if (principal == null || !principal.isUser()) {
             return null;
         }
-        Integer userId = (Integer) request.getAttribute("userId");
+        Integer userId = principal.getId();
         try {
             return getCached("user:" + userId, User.class, () -> staticUserService.findById(userId));
         } catch (Exception e) {
@@ -117,11 +173,11 @@ public class JwtTokenUtils {
     }
 
     public static Admin getCurrentAdmin() {
-        HttpServletRequest request = currentRequest();
-        if (request == null || !"admin".equals(request.getAttribute("userRole"))) {
+        AuthPrincipal principal = AuthContext.current(currentRequest());
+        if (principal == null || !principal.isAdmin()) {
             return null;
         }
-        Integer userId = (Integer) request.getAttribute("userId");
+        Integer userId = principal.getId();
         try {
             return getCached("admin:" + userId, Admin.class, () -> staticAdminService.findById(userId));
         } catch (Exception e) {
@@ -135,7 +191,7 @@ public class JwtTokenUtils {
      */
     private static <T> T getCached(String key, Class<T> clazz, java.util.function.Supplier<T> dbLoader) {
         try {
-            String cached = staticRedis.opsForValue().get(key);
+            String cached = staticRedis == null ? null : staticRedis.opsForValue().get(key);
             if (cached != null) {
                 return JSONUtil.toBean(cached, clazz);
             }
@@ -143,7 +199,7 @@ public class JwtTokenUtils {
             log.warn("Redis 不可用，缓存降级直查DB: key={}", key, e);
         }
         T value = dbLoader.get();
-        if (value != null) {
+        if (value != null && staticRedis != null) {
             try {
                 staticRedis.opsForValue().set(key, JSONUtil.toJsonStr(value), 30, TimeUnit.MINUTES);
             } catch (Exception ignore) {
@@ -157,6 +213,9 @@ public class JwtTokenUtils {
      * 写路径失效缓存（更新资料/改密/删除/重置密码后调用）
      */
     public static void evictCache(String key) {
+        if (staticRedis == null) {
+            return;
+        }
         try {
             staticRedis.delete(key);
         } catch (Exception e) {

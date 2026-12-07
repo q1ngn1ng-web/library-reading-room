@@ -1,0 +1,4 @@
+# 让 MyBatis 的会话工厂与 Mapper 排在数据库初始化（Flyway 迁移）之后创建。
+# 不登记的话，空库启动时 Mapper 的初始化逻辑可能先于迁移执行，报"表不存在"。
+org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitializationDetector=\
+com.example.config.MyBatisDependsOnDatabaseInitializationDetector

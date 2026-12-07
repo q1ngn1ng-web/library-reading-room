@@ -1,21 +1,21 @@
 package com.example.service;
 
+import cn.hutool.core.util.StrUtil;
 import com.example.common.JwtTokenUtils;
-import com.example.common.ServerConfig;
+import com.example.common.PasswordHashes;
 import com.example.dao.AdminDao;
 import com.example.dao.UserDao;
 import com.example.dao.ChatRoomDao;
 import com.example.dao.ReservationDao;
+import com.example.dto.AdminProfileUpdateRequest;
 import com.example.entity.Admin;
 import com.example.exception.CustomException;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import javax.annotation.Resource;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,10 +25,7 @@ import java.util.Map;
 @Service
 public class AdminService {
 
-    private static final String BCRYPT_PREFIX = "$2a$";
-
-    @Autowired
-    private ServerConfig serverConfig;
+    private static final int NICKNAME_MAX = 20;
 
     @Resource
     private AdminDao adminDao;
@@ -45,24 +42,32 @@ public class AdminService {
     @Resource
     private BCryptPasswordEncoder passwordEncoder;
 
+    @Resource
+    private LoginAttemptService loginAttemptService;
+
+    @Resource
+    private AvatarFileService avatarFileService;
+
+    @Resource
+    private com.example.common.ws.RoomRegistry roomRegistry;
+
     /**
      * 管理员登录
      */
     public Admin login(Admin admin) {
         // 1. 进行一些非空判断
-        if (admin.getUsername() == null || "".equals(admin.getUsername())) {
+        if (admin == null || StrUtil.isBlank(admin.getUsername())) {
             throw new CustomException("用户名不能为空");
         }
-        if (admin.getPassword() == null || "".equals(admin.getPassword())) {
+        if (StrUtil.isBlank(admin.getPassword())) {
             throw new CustomException("密码不能为空");
         }
-        // 2. 按用户名查询，密码本地校验
-        Admin loginAdmin = adminDao.findByName(admin.getUsername());
-        if (loginAdmin == null || !passwordMatches(admin.getPassword(), loginAdmin.getPassword())) {
-            throw new CustomException("用户名或密码输入错误");
-        }
+        // 2. 按用户名查询，密码本地校验。锁定检查、失败计数、口令比对都在 LoginAttemptService.check 里
+        Admin loginAdmin = adminDao.findByName(admin.getUsername().trim());
+        loginAttemptService.check("admin", loginAdmin == null ? null : loginAdmin.getUsername(),
+                admin.getPassword(), loginAdmin == null ? null : loginAdmin.getPassword());
         // 3. 存量明文密码校验通过后就地升级为 BCrypt 哈希
-        if (!loginAdmin.getPassword().startsWith(BCRYPT_PREFIX)) {
+        if (!PasswordHashes.isBcrypt(loginAdmin.getPassword())) {
             Admin upd = new Admin();
             upd.setId(loginAdmin.getId());
             upd.setPassword(passwordEncoder.encode(admin.getPassword()));
@@ -75,19 +80,23 @@ public class AdminService {
         return loginAdmin;
     }
 
-    public boolean checkOldPassword(Integer id, String rawPassword) {
-        Admin admin = adminDao.selectByPrimaryKey(id);
-        return admin != null && passwordMatches(rawPassword, admin.getPassword());
-    }
-
-    private boolean passwordMatches(String rawPassword, String stored) {
-        if (stored == null) {
-            return false;
+    /**
+     * 本人改密：先复核原密码，再写入新密码，并让此前签发的所有令牌失效。
+     */
+    public void changePassword(Integer id, String oldPassword, String newPassword) {
+        Admin existing = adminDao.selectByPrimaryKey(id);
+        if (existing == null || !PasswordHashes.matches(oldPassword, existing.getPassword(), passwordEncoder)) {
+            throw new CustomException("原密码输入错误");
         }
-        if (stored.startsWith(BCRYPT_PREFIX)) {
-            return passwordEncoder.matches(rawPassword, stored);
+        if (!PasswordHashes.isValidPassword(newPassword)) {
+            throw new CustomException(PasswordHashes.passwordRule());
         }
-        return rawPassword.equals(stored);
+        Admin upd = new Admin();
+        upd.setId(id);
+        upd.setPassword(passwordEncoder.encode(newPassword));
+        adminDao.updateByPrimaryKeySelective(upd);
+        JwtTokenUtils.bumpPasswordVersion("admin", id);
+        JwtTokenUtils.evictCache("admin:" + id);
     }
 
     /**
@@ -105,24 +114,41 @@ public class AdminService {
     }
 
     /**
-     * 更新管理员信息
+     * 更新管理员本人的资料：只开昵称与头像两项。用户名、角色、密码都不在更新范围内——
+     * 改密只能走 changePassword，其它入口一律不碰密码列。
      */
-    public void update(Admin admin) {
-        // 先查询是否存在该管理员
-        Admin existAdmin = adminDao.selectByPrimaryKey(admin.getId());
-        if (existAdmin == null) {
+    public void updateProfile(Integer id, AdminProfileUpdateRequest req) {
+        Admin existing = adminDao.selectByPrimaryKey(id);
+        if (existing == null) {
             throw new CustomException("管理员不存在");
         }
-        // 密码字段非空时统一做 BCrypt 编码
-        if (admin.getPassword() != null && !"".equals(admin.getPassword())) {
-            admin.setPassword(passwordEncoder.encode(admin.getPassword()));
+        Admin upd = new Admin();
+        upd.setId(id);
+        if (req.getNickname() != null && req.getNickname().length() > NICKNAME_MAX) {
+            throw new CustomException("昵称不能超过 " + NICKNAME_MAX + " 个字符");
         }
-        // 执行更新
-        adminDao.updateByPrimaryKeySelective(admin);
-        // 写路径失效缓存
-        if (admin.getId() != null) {
-            JwtTokenUtils.evictCache("admin:" + admin.getId());
+        upd.setNickname(req.getNickname());
+        // 头像只接受本服务签发的地址（上传接口的返回值），其它写法一律忽略
+        if (AvatarFileService.isManagedPath(req.getAvatar())) {
+            upd.setAvatar(req.getAvatar());
         }
+        adminDao.updateByPrimaryKeySelective(upd);
+        JwtTokenUtils.evictCache("admin:" + id);
+    }
+
+    /**
+     * 更换头像：只更新头像这一列。
+     * 以前这里是把"查出来的整个管理员实体"再写回去，实体里带着密码哈希，
+     * 写回时又被当成新密码哈希了一次——换个头像，密码就再也对不上了。
+     */
+    public String updateAvatar(Integer id, MultipartFile file) {
+        String avatar = avatarFileService.store(file);
+        Admin upd = new Admin();
+        upd.setId(id);
+        upd.setAvatar(avatar);
+        adminDao.updateByPrimaryKeySelective(upd);
+        JwtTokenUtils.evictCache("admin:" + id);
+        return avatar;
     }
 
     /**
@@ -136,6 +162,7 @@ public class AdminService {
         }
         // 执行删除
         adminDao.deleteByPrimaryKey(id);
+        JwtTokenUtils.bumpPasswordVersion("admin", id);
         JwtTokenUtils.evictCache("admin:" + id);
     }
 
@@ -149,8 +176,8 @@ public class AdminService {
         int userCount = userDao.findAll().size();
         dashboardData.put("userCount", userCount);
 
-        // 获取在线用户数
-        int onlineUsers = userDao.countCurrentOnlineUsers();
+        // 在线用户数 = 各房间已登记的会话数之和（内存里的事实，不再读库里的计数列）
+        int onlineUsers = roomRegistry.totalOnline();
         dashboardData.put("onlineUsers", onlineUsers);
 
         // 获取活跃聊天室数量
@@ -180,8 +207,6 @@ public class AdminService {
             Map<String, Object> dayStat = new HashMap<>();
             dayStat.put("date", dateStr);
             dayStat.put("reservations", reservationDao.countByDate(dateStr));
-            // 不再使用按日期统计活跃用户
-            // dayStat.put("activeUsers", userDao.countActiveUsersByDate(dateStr));
 
             dailyStats.add(dayStat);
         }
@@ -200,27 +225,5 @@ public class AdminService {
         dashboardData.put("statistics", statistics);
 
         return dashboardData;
-    }
-
-    /**
-     * 上传头像
-     */
-    public String uploadAvatar(MultipartFile file) {
-        try {
-            // 获取文件名
-            String fileName = file.getOriginalFilename();
-            // 获取文件后缀
-            String suffix = fileName.substring(fileName.lastIndexOf("."));
-            // 生成新文件名
-            String newFileName = System.currentTimeMillis() + suffix;
-            // 文件保存路径
-            String filePath = serverConfig.getUploadPath() + newFileName;
-            // 保存文件
-            file.transferTo(new java.io.File(filePath));
-            // 返回文件访问路径
-            return serverConfig.getUrl() + "/files/" + newFileName;
-        } catch (Exception e) {
-            throw new CustomException("上传头像失败: " + e.getMessage());
-        }
     }
 }

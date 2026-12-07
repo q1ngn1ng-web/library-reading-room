@@ -1,6 +1,10 @@
 # ===== 本地分析工作目录（不入库）=====
 .analysis/
 
+# ===== Python =====
+__pycache__/
+*.pyc
+
 # ===== Java / Maven =====
 springboot/target/
 *.class

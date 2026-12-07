@@ -1,9 +1,12 @@
 package com.example.controller;
 
+import com.example.common.AuthContext;
+import com.example.common.AuthPrincipal;
 import com.example.common.Result;
 import com.example.dao.SeatDao;
 import com.example.entity.Params;
 import com.example.entity.Reservation;
+import com.example.entity.Seat;
 import com.example.service.ReservationService;
 import com.github.pagehelper.PageInfo;
 import org.slf4j.Logger;
@@ -22,6 +25,7 @@ public class ReservationController {
     @Autowired
     private ReservationService reservationService;
 
+    /** 只用于"查本人预约对应的座位"，不提供独立的座位查询接口 */
     @Autowired
     private SeatDao seatDao;
 
@@ -36,17 +40,12 @@ public class ReservationController {
     @PostMapping("/reserve")
     public Result reserve(@RequestBody @Valid Reservation reservation, HttpServletRequest request) {
 
-        Integer userId = (Integer) request.getAttribute("userId");
-        // log.info("从请求中获取的userId: {}", userId);
-
-        if (userId == null) {
-            log.error("userId为空，JWT拦截器可能没有正确设置或该请求路径没有经过拦截器");
-            return Result.error("用户未登录或会话已过期");
+        AuthPrincipal principal = AuthContext.currentUser(request);
+        if (principal == null) {
+            // 预约是读者账号的功能：管理员令牌不能用来占座（两者的编号空间不同，混用会记到别人名下）
+            return Result.error("请使用读者账号预约座位");
         }
-
-        reservation.setUserId(userId);
-        // log.info("设置userId后的reservation: {}", reservation);
-
+        reservation.setUserId(principal.getId());
         return reservationService.reserve(reservation);// 这个是一个result
     }
 
@@ -58,8 +57,11 @@ public class ReservationController {
      */
     @PostMapping("/cancel")
     public Result cancel(@RequestParam("reservationId") Integer reservationId, HttpServletRequest request) {
-        Integer userId = (Integer) request.getAttribute("userId");
-        return reservationService.cancel(reservationId, userId);
+        AuthPrincipal principal = AuthContext.currentUser(request);
+        if (principal == null) {
+            return Result.error("请使用读者账号操作预约");
+        }
+        return reservationService.cancel(reservationId, principal.getId());
     }
 
     /**
@@ -70,8 +72,11 @@ public class ReservationController {
      */
     @PostMapping("/checkIn")
     public Result checkIn(@RequestParam("reservationId") Integer reservationId, HttpServletRequest request) {
-        Integer userId = (Integer) request.getAttribute("userId");
-        return reservationService.checkIn(reservationId, userId);
+        AuthPrincipal principal = AuthContext.currentUser(request);
+        if (principal == null) {
+            return Result.error("请使用读者账号操作预约");
+        }
+        return reservationService.checkIn(reservationId, principal.getId());
     }
 
     /**
@@ -82,8 +87,11 @@ public class ReservationController {
      */
     @PostMapping("/checkout")
     public Result checkout(@RequestParam("reservationId") Integer reservationId, HttpServletRequest request) {
-        Integer userId = (Integer) request.getAttribute("userId");
-        return reservationService.checkout(reservationId, userId);
+        AuthPrincipal principal = AuthContext.currentUser(request);
+        if (principal == null) {
+            return Result.error("请使用读者账号操作预约");
+        }
+        return reservationService.checkout(reservationId, principal.getId());
     }
 
     /**
@@ -93,7 +101,11 @@ public class ReservationController {
      */
     @GetMapping("/current")
     public Result getCurrentReservation(HttpServletRequest request) {
-        Integer userId = (Integer) request.getAttribute("userId");
+        AuthPrincipal principal = AuthContext.currentUser(request);
+        if (principal == null) {
+            return Result.error("请使用读者账号查看预约");
+        }
+        Integer userId = principal.getId();
         log.info("获取当前预约信息 - 用户ID: {}", userId);
 
         Result result = reservationService.getCurrentReservation(userId);
@@ -115,11 +127,13 @@ public class ReservationController {
             if (reservation != null && reservation.getSeatId() != null) {
                 // 获取对应的座位信息
                 try {
-                    Object seat = seatDao.selectByPrimaryKey(reservation.getSeatId());
+                    Seat seat = seatDao.selectByPrimaryKey(reservation.getSeatId());
                     if (seat == null) {
                         // 座位不存在的情况
                         return Result.error("无法找到对应的座位信息，座位ID: " + reservation.getSeatId());
                     }
+                    // 座位数据不返回占用者标识（与 /seats/status 一致）
+                    seat.setUserId(null);
                     return Result.success()
                             .setDataAndReturn(java.util.Map.of(
                                     "reservation", reservation,
@@ -147,8 +161,11 @@ public class ReservationController {
             @RequestParam(value = "size", defaultValue = "10") Integer size,
             @RequestParam(value = "status", required = false) Integer status,
             HttpServletRequest request) {
-        Integer userId = (Integer) request.getAttribute("userId");
-        return reservationService.getReservationHistory(userId, page, size, status);
+        AuthPrincipal principal = AuthContext.currentUser(request);
+        if (principal == null) {
+            return new PageInfo<>(java.util.Collections.emptyList());
+        }
+        return reservationService.getReservationHistory(principal.getId(), page, size, status);
     }
 
     /**
@@ -175,23 +192,14 @@ public class ReservationController {
             @RequestParam(value = "page", defaultValue = "1") Integer page,
             @RequestParam(value = "size", defaultValue = "10") Integer size,
             HttpServletRequest request) {
-        // 数据范围：普通用户仅能检索本人预约（access-control）
-        String role = (String) request.getAttribute("userRole");
-        Integer userId = (Integer) request.getAttribute("userId");
-        if (!"admin".equals(role)) {
-            params.setUserId(userId);
+        // 数据范围：普通用户仅能检索本人预约（access-control）；管理员检索全部
+        AuthPrincipal principal = AuthContext.current(request);
+        if (principal == null) {
+            return new PageInfo<>(java.util.Collections.emptyList());
+        }
+        if (!principal.isAdmin()) {
+            params.setUserId(principal.getId());
         }
         return reservationService.findBySearch(params, page, size);
-    }
-
-    /**
-     * Get all seat statuses
-     * This endpoint is public and doesn't require authentication
-     *
-     * @return List of all seats with their current status
-     */
-    @GetMapping("/status/seats")
-    public Result getAllSeatStatuses() {
-        return Result.success(seatDao.selectAll());
     }
 }

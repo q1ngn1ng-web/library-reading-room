@@ -2,15 +2,14 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.example.dao.ChatMessageDao">
 
-    <select id="findBySearch" resultType="com.example.entity.ChatMessage">
-        select `chat_message`.* from `chat_message`
-        where 1 = 1
-    </select>
-
+    <!-- 项目未开驼峰映射：带下划线的列必须显式别名，否则 room_id / user_id / is_anonymous 读出来是 null
+         （is_anonymous 为 null 时，匿名消息会被当成实名消息返回） -->
     <select id="findByRoomId" resultType="com.example.entity.ChatMessage">
-        SELECT * FROM chat_message
+        SELECT id, room_id AS roomId, user_id AS userId, name, content, time, type,
+               is_anonymous AS isAnonymous, sender_role AS senderRole, avatar
+        FROM chat_message
         WHERE room_id = #{roomId}
-        ORDER BY time DESC
+        ORDER BY time DESC, id DESC
         LIMIT #{page}, #{size}
     </select>
 

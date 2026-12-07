@@ -1,6 +1,8 @@
 package com.example.controller;
 
 import cn.hutool.core.util.StrUtil;
+import com.example.common.AuthContext;
+import com.example.common.AuthPrincipal;
 import com.example.common.Result;
 import com.example.service.AssistantService;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,8 +28,8 @@ public class AssistantController {
 
     @PostMapping("/ask")
     public Result ask(@RequestBody Map<String, String> body, HttpServletRequest request) {
-        Integer userId = (Integer) request.getAttribute("userId");
-        if (userId == null) {
+        AuthPrincipal principal = AuthContext.current(request);
+        if (principal == null) {
             return Result.error("未登录或会话已过期");
         }
         if (!assistantService.isEnabled()) {
@@ -42,10 +44,10 @@ public class AssistantController {
         }
         // 准入策略（assistant-v2）：页面对全体登录用户开放——查座/代约的主体恰是未预约的人；
         // 防滥用=登录态 + 限频。聊天室内 @助手 维持联动准入（聊天室自身准入即防线）。
-        if (!assistantService.tryAcquireQuota(userId)) {
+        if (!assistantService.tryAcquireQuota(principal)) {
             return Result.error("提问太频繁啦，一分钟后再试");
         }
-        String reply = assistantService.answer(userId, question.trim());
+        String reply = assistantService.answer(principal, question.trim());
         if (reply == null) {
             return Result.error("助手暂未启用");
         }

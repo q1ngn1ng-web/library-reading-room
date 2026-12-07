@@ -1,14 +1,13 @@
 package com.example.service.impl;
 
-import com.example.common.WebSocketServer;
 import com.example.dao.ReservationDao;
 import com.example.dao.SeatDao;
 import com.example.entity.Reservation;
 import com.example.entity.ReservationStatus;
 import com.example.entity.Seat;
 import com.example.entity.SeatStatus;
+import com.example.service.ReservationSettler;
 import com.example.service.SeatService;
-import cn.hutool.core.lang.Dict;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,14 +27,28 @@ public class SeatServiceImpl implements SeatService {
     @Autowired
     private ReservationDao reservationDao;
 
+    @Autowired
+    private ReservationSettler settler;
+
     @Override
     public List<Seat> getSeatsByRoom(Integer roomId) {
-        return seatDao.findByRoomId(roomId);
+        List<Seat> seats = seatDao.findByRoomId(roomId);
+        seats.forEach(SeatServiceImpl::hideOccupant);
+        return seats;
     }
 
     @Override
     public Seat getSeatDetail(Integer roomId, Integer seatNumber) {
-        return seatDao.findByRoomIdAndNumber(roomId, seatNumber);
+        Seat seat = seatDao.findByRoomIdAndNumber(roomId, seatNumber);
+        if (seat != null) {
+            hideOccupant(seat);
+        }
+        return seat;
+    }
+
+    /** 座位接口只对外给"坐没坐人"，不给"坐的是谁"：占用者标识不出接口 */
+    private static void hideOccupant(Seat seat) {
+        seat.setUserId(null);
     }
 
     @Override
@@ -77,11 +90,8 @@ public class SeatServiceImpl implements SeatService {
         if (status != null && status == SeatStatus.MAINTENANCE.getCode()) {
             List<Reservation> actives = reservationDao.findActiveByRoomId(roomId);
             for (Reservation r : actives) {
-                reservationDao.updateStatus(r.getId(), ReservationStatus.ADMIN_RELEASED.getCode());
-                WebSocketServer.sendToUser(r.getUserId(), "reservationCancelled",
-                        Dict.create()
-                                .set("reservationId", r.getId())
-                                .set("message", "所在楼层被管理员禁用，预约已作废"));
+                // 经结算器：预约作废与座位释放同一事务；通知在提交之后才发
+                settler.settle(r, ReservationStatus.ADMIN_RELEASED, "所在楼层被管理员禁用，预约已作废");
             }
             if (!actives.isEmpty()) {
                 log.info("整层禁用联动：房间 {} 作废活跃预约 {} 条", roomId, actives.size());

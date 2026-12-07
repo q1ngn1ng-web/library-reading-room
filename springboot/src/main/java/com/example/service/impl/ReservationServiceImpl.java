@@ -1,7 +1,6 @@
 package com.example.service.impl;
 
 import com.example.common.Result;
-import com.example.common.WebSocketServer;
 import com.example.dao.ReservationDao;
 import com.example.dao.SeatDao;
 import com.example.entity.Params;
@@ -9,8 +8,9 @@ import com.example.entity.Reservation;
 import com.example.entity.ReservationStatus;
 import com.example.entity.Seat;
 import com.example.entity.SeatStatus;
+import com.example.exception.ReservationConflictException;
 import com.example.service.ReservationService;
-import cn.hutool.core.lang.Dict;
+import com.example.service.ReservationSettler;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import org.slf4j.Logger;
@@ -23,10 +23,30 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Date;
 import java.util.List;
 
+/**
+ * 预约服务。
+ *
+ * 写路径的三条规矩：
+ * 1. 每一次状态迁移都带"迁移前状态"的条件，影响行数为 0 就整体失败（并发下不覆盖别人的结果）；
+ * 2. 结算（预约状态 + 座位释放）统一走 {@link ReservationSettler}，在同一个事务里；
+ * 3. 时段由服务端约束，签到时限由服务端计算。
+ */
 @Service
 public class ReservationServiceImpl implements ReservationService {
 
     private static final Logger log = LoggerFactory.getLogger(ReservationServiceImpl.class);
+
+    /** 单次预约时长：最短 10 分钟，最长 12 小时 */
+    static final long MIN_DURATION_MS = 10 * 60_000L;
+    static final long MAX_DURATION_MS = 12 * 3600_000L;
+    /** 开始时间最多提前 12 小时预约 */
+    static final long MAX_START_AHEAD_MS = 12 * 3600_000L;
+    /** 开始时间允许比"现在"早 2 分钟：页面停留、客户端与服务端时钟差 */
+    static final long START_TOLERANCE_MS = 2 * 60_000L;
+    /** 签到时限：开始时间后 30 分钟 */
+    static final long CHECKIN_WINDOW_MS = 30 * 60_000L;
+
+    private static final String CONFLICT = "预约状态已变化，请刷新后重试";
 
     @Autowired
     private ReservationDao reservationDao;
@@ -34,100 +54,96 @@ public class ReservationServiceImpl implements ReservationService {
     @Autowired
     private SeatDao seatDao;
 
+    @Autowired
+    private ReservationSettler settler;
+
     /**
-     * 验证预约是否有效，并根据需要自动结算过期预约。
+     * 判断预约是否仍然有效；需要时（autoSettle）顺带把它结算掉。
      * 终态保证：任何预约最终必达 COMPLETED/TIMEOUT/CANCELLED/ADMIN_RELEASED，
      * 用户离线未退座由定时任务兜底（checkTimeoutReservations）。
      *
-     * @param reservation 要验证的预约
-     * @param autoSettle  是否自动结算过期预约（释放座位）
-     * @return null 表示预约有效，否则返回包含状态信息的 Result
+     * @return null 表示预约仍然有效，否则返回只带状态说明的 Result
      */
     private Result validateReservation(Reservation reservation, boolean autoSettle) {
         if (reservation == null) {
-            Result result = Result.success();
-            result.setMsg("no_reservation");
-            result.setData(null);
-            return result;
+            return state("no_reservation");
         }
-
         Date now = new Date();
-
-        // 检查是否已超过预约结束时段（比较 endTime；早期版本误比 timeoutAt 导致
-        // 签到满30分钟后"当前预约消失但座位永久占用"，已修复）
-        if (reservation.getEndTime() != null && now.after(reservation.getEndTime())) {
-            log.info("预约ID {} 已超过预约结束时段 {} > {}", reservation.getId(), now, reservation.getEndTime());
-            if (autoSettle) {
-                settleReservation(reservation, ReservationStatus.COMPLETED, "预约时段已结束，系统自动退座");
+        ReservationStatus status = ReservationStatus.fromCode(reservation.getStatus());
+        if (!status.isActive()) {
+            return state(reservation.getRealEndTime() != null ? "reservation_checked_out" : "reservation_ended");
+        }
+        boolean ended = reservation.getEndTime() != null && now.after(reservation.getEndTime());
+        boolean timeout = status == ReservationStatus.SUCCESS
+                && reservation.getTimeoutAt() != null && now.after(reservation.getTimeoutAt());
+        if (!ended && !timeout) {
+            return null;
+        }
+        if (autoSettle) {
+            try {
+                if (status == ReservationStatus.CHECKED_IN) {
+                    settler.settle(reservation, ReservationStatus.COMPLETED, "预约时段已结束，系统自动退座");
+                } else {
+                    // 从未签到的预约，不论是因为时段结束还是超过签到时限，都按"超时"结算
+                    settler.settle(reservation, ReservationStatus.TIMEOUT,
+                            ended ? "预约时段已结束，系统自动取消" : "超时未签到，系统自动取消");
+                }
+            } catch (ReservationConflictException e) {
+                // 另一个请求刚刚已经把它结算了：这里照常返回"不再有效"即可
+                log.info("预约 {} 已被其他请求结算", reservation.getId());
             }
-            Result result = Result.success();
-            result.setMsg("reservation_ended");
-            result.setData(null);
-            return result;
         }
+        return state(ended ? "reservation_ended" : "reservation_timeout");
+    }
 
-        // 检查是否已完成（有退座时间）
-        if (reservation.getRealEndTime() != null) {
-            Result result = Result.success();
-            result.setMsg("reservation_checked_out");
-            result.setData(null);
-            return result;
-        }
-
-        // 检查未签到预约是否已超时
-        if (reservation.getStatus() == ReservationStatus.SUCCESS.getCode() &&
-                reservation.getTimeoutAt() != null && now.after(reservation.getTimeoutAt())) {
-            log.info("未签到预约ID {} 已超时 {} > {}", reservation.getId(), now, reservation.getTimeoutAt());
-
-            if (autoSettle) {
-                settleReservation(reservation, ReservationStatus.TIMEOUT, "超时未签到，系统自动取消");
-            }
-
-            Result result = Result.success();
-            result.setMsg("reservation_timeout");
-            result.setData(null);
-            return result;
-        }
-
-        // 预约有效
-        return null;
+    private static Result state(String msg) {
+        Result result = Result.success();
+        result.setMsg(msg);
+        result.setData(null);
+        return result;
     }
 
     /**
-     * 结算预约：更新状态 + 条件释放座位（座位已被管理员改动时跳过覆盖）+ 尽力通知用户
+     * 时段规则。约束的是"范围"而不是"取值"：客户端可以约今天稍后的时段（座位预约页有开始时间选择器），
+     * 但不能把座位占成"永久"——单次最长 12 小时、开始时间最多提前 12 小时。
+     *
+     * @return null 表示通过；否则返回要回给用户的错误
      */
-    private void settleReservation(Reservation reservation, ReservationStatus target, String reason) {
+    private Result applyTimeRules(Reservation reservation) {
         Date now = new Date();
-        if (target == ReservationStatus.COMPLETED) {
-            reservationDao.checkout(reservation.getId(), target.getCode(), now);
-        } else {
-            reservationDao.updateStatus(reservation.getId(), target.getCode());
+        Date start = reservation.getStartTime() == null ? now : reservation.getStartTime();
+        Date end = reservation.getEndTime();
+        if (start.getTime() < now.getTime() - START_TOLERANCE_MS) {
+            return Result.error("预约开始时间不能早于当前时间，请重新选择");
         }
-
-        // 条件释放：仅当座位仍处于该预约对应状态时才释放，避免覆盖管理员禁用
-        Integer expectedSeatStatus = reservation.getStatus() == ReservationStatus.CHECKED_IN.getCode()
-                ? SeatStatus.IN_USE.getCode() : SeatStatus.RESERVED.getCode();
-        int released = seatDao.tryUpdateStatus(reservation.getSeatId(), expectedSeatStatus, SeatStatus.AVAILABLE.getCode());
-        if (released == 0) {
-            log.info("预约ID {} 结算时座位 {} 状态已变化（可能被管理员禁用），跳过释放", reservation.getId(), reservation.getSeatId());
+        if (start.getTime() > now.getTime() + MAX_START_AHEAD_MS) {
+            return Result.error("最多可以预约 12 小时以内的时段");
         }
-
-        // 尽力通知在线用户（WS 单播）
-        WebSocketServer.sendToUser(reservation.getUserId(), "reservationSettled",
-                Dict.create()
-                        .set("reservationId", reservation.getId())
-                        .set("status", target.getCode())
-                        .set("message", reason));
+        if (end == null) {
+            return Result.error("请选择预约结束时间");
+        }
+        long duration = end.getTime() - start.getTime();
+        if (duration < MIN_DURATION_MS) {
+            return Result.error("预约时长至少 10 分钟");
+        }
+        if (duration > MAX_DURATION_MS) {
+            return Result.error("单次预约最长 12 小时");
+        }
+        reservation.setStartTime(start);
+        return null;
     }
 
     @Override
     @Transactional
     public Result reserve(Reservation reservation) {
-        // Check if the user already has an active reservation
+        // 已有活跃预约：先把已经过期的那条结算掉，再判断
         Reservation currentReservation = reservationDao.findCurrentByUserId(reservation.getUserId());
-        Result validationResult = validateReservation(currentReservation, true);
-        if (validationResult == null) {
+        if (validateReservation(currentReservation, true) == null) {
             return Result.error("最多只能预约一个座位.");
+        }
+        Result timeError = applyTimeRules(reservation);
+        if (timeError != null) {
+            return timeError;
         }
 
         // Check if the seat exists
@@ -144,8 +160,7 @@ public class ReservationServiceImpl implements ReservationService {
 
         // 插入预约记录（失败则整个事务回滚，座位状态一并回退）
         reservation.setStatus(ReservationStatus.SUCCESS.getCode());
-        Date now = new Date();
-        reservation.setTimeoutAt(new Date(now.getTime() + 30 * 60 * 1000));
+        reservation.setTimeoutAt(new Date(reservation.getStartTime().getTime() + CHECKIN_WINDOW_MS));
         reservationDao.insert(reservation);
 
         Result result = Result.success();
@@ -166,13 +181,19 @@ public class ReservationServiceImpl implements ReservationService {
             log.warn("用户 {} 尝试取消他人预约 {} 被拒绝", userId, reservationId);
             return Result.error("无权操作他人的预约");
         }
-
         if (reservation.getStatus() != ReservationStatus.SUCCESS.getCode()) {
             return Result.error("只有当前活跃预约才能被取消.");
         }
+        // 已超时或时段已结束的预约只能被结算，不能再取消（否则会和定时结算抢状态）
+        if (validateReservation(reservation, false) != null) {
+            return Result.error("预约已超时或已结束，无法取消（系统会自动释放座位）");
+        }
 
-        reservationDao.updateStatus(reservationId, ReservationStatus.CANCELLED.getCode());
-
+        int changed = reservationDao.transition(reservationId,
+                ReservationStatus.SUCCESS.getCode(), ReservationStatus.CANCELLED.getCode());
+        if (changed == 0) {
+            throw new ReservationConflictException(CONFLICT);
+        }
         // 条件释放（仅当座位仍为 RESERVED）
         seatDao.tryUpdateStatus(reservation.getSeatId(), SeatStatus.RESERVED.getCode(), SeatStatus.AVAILABLE.getCode());
 
@@ -196,13 +217,15 @@ public class ReservationServiceImpl implements ReservationService {
         if (validationResult != null) {
             return Result.error("预约失效无法签到：" + validationResult.getMsg());
         }
-
         if (reservation.getStatus() != ReservationStatus.SUCCESS.getCode()) {
             return Result.error("Only active reservations can be checked in.");
         }
 
-        Date now = new Date();
-        reservationDao.checkIn(reservationId, ReservationStatus.CHECKED_IN.getCode(), now);
+        int changed = reservationDao.transitionWithStart(reservationId,
+                ReservationStatus.SUCCESS.getCode(), ReservationStatus.CHECKED_IN.getCode(), new Date());
+        if (changed == 0) {
+            throw new ReservationConflictException(CONFLICT);
+        }
 
         // 条件更新：RESERVED → IN_USE
         int updated = seatDao.tryUpdateStatus(reservation.getSeatId(), SeatStatus.RESERVED.getCode(), SeatStatus.IN_USE.getCode());
@@ -231,13 +254,21 @@ public class ReservationServiceImpl implements ReservationService {
             return Result.error("Only checked-in reservations can be checked out.");
         }
 
-        Date now = new Date();
-        reservationDao.checkout(reservationId, ReservationStatus.COMPLETED.getCode(), now);
+        int changed = reservationDao.transitionWithEnd(reservationId,
+                ReservationStatus.CHECKED_IN.getCode(), ReservationStatus.COMPLETED.getCode(), new Date());
+        if (changed == 0) {
+            throw new ReservationConflictException(CONFLICT);
+        }
 
         // 条件释放：仅当座位仍为 IN_USE
         seatDao.tryUpdateStatus(reservation.getSeatId(), SeatStatus.IN_USE.getCode(), SeatStatus.AVAILABLE.getCode());
 
         return Result.success("Check-out successful.");
+    }
+
+    @Override
+    public boolean hasValidReservation(Integer userId) {
+        return validateReservation(reservationDao.findCurrentByUserId(userId), false) == null;
     }
 
     @Override
@@ -270,6 +301,8 @@ public class ReservationServiceImpl implements ReservationService {
      * 兜底回收（每 60 秒）：保证所有预约最终到达终态。
      * ① 未签到超时 → TIMEOUT + 释放座位
      * ② 已签到但预约时段结束（用户离线未退座）→ 自动退座 COMPLETED + 释放座位
+     *
+     * 逐条调用结算器：每条一个小事务，某一条失败不影响其它条。
      */
     @Override
     @Scheduled(fixedRate = 60000)
@@ -278,18 +311,28 @@ public class ReservationServiceImpl implements ReservationService {
 
         List<Reservation> timeoutReservations = reservationDao.findTimeoutReservations(now);
         for (Reservation reservation : timeoutReservations) {
-            settleReservation(reservation, ReservationStatus.TIMEOUT, "超时未签到，系统自动取消");
+            settleQuietly(reservation, ReservationStatus.TIMEOUT, "超时未签到，系统自动取消");
         }
 
         List<Reservation> expiredCheckedIn = reservationDao.findExpiredCheckedIn(now);
         for (Reservation reservation : expiredCheckedIn) {
-            settleReservation(reservation, ReservationStatus.COMPLETED, "预约时段已结束，系统自动退座");
+            settleQuietly(reservation, ReservationStatus.COMPLETED, "预约时段已结束，系统自动退座");
         }
 
         int total = timeoutReservations.size() + expiredCheckedIn.size();
         if (total > 0) {
             log.info("定时结算完成：未签到超时 {} 条，到期自动退座 {} 条",
                     timeoutReservations.size(), expiredCheckedIn.size());
+        }
+    }
+
+    private void settleQuietly(Reservation reservation, ReservationStatus target, String reason) {
+        try {
+            settler.settle(reservation, target, reason);
+        } catch (ReservationConflictException e) {
+            log.info("预约 {} 已被其他请求结算，跳过", reservation.getId());
+        } catch (Exception e) {
+            log.error("定时结算预约 {} 失败", reservation.getId(), e);
         }
     }
 

@@ -37,5 +37,8 @@ public class ChatMessage {
 	/** 是否匿名 */
 	@Column(name = "is_anonymous")
     private Boolean isAnonymous;
+	/** 发送者类型：USER / ADMIN / ASSISTANT */
+	@Column(name = "sender_role")
+	private String senderRole;
 
 }
