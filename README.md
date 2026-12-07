@@ -19,6 +19,16 @@
 - 聊天室管理（开放/关闭、禁言、违规消息删除）
 - 公告发布与管理
 
+## 界面截图
+
+| 用户端首页 | 座位预约 |
+| --- | --- |
+| ![用户端首页](docs/images/01-user-home.png) | ![座位预约](docs/images/02-seat-reservation.png) |
+
+| 楼层聊天室（实名、匿名与助手回复） | 管理端看板 | 举报管理 |
+| --- | --- | --- |
+| ![楼层聊天室](docs/images/03-chat-room.png) | ![管理端看板](docs/images/04-admin-dashboard.png) | ![举报管理](docs/images/05-feedback-management.png) |
+
 ## 技术栈
 
 | 层 | 技术 |
