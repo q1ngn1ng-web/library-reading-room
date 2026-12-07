@@ -19,7 +19,6 @@ class PublicEndpointsTest {
             "GET, /error",
             "GET, /files/qy-default.png",
             "GET, /files/upload",      // 下载端点对任何名字都公开；找不到或不是图片一律 404
-            "POST, /files/upload",      // 临时放行，待前端上传带上令牌后移除
             "OPTIONS, /user/findAll",
             "HEAD, /files/a.png",
             "POST, /error",             // 容器把出错的请求（含 POST）转发到 /error，必须放行
@@ -45,6 +44,7 @@ class PublicEndpointsTest {
             "GET, /reservations/status/seats",
             "GET, /brand/new/endpoint",  // 未登记的新接口默认受保护
             "POST, /files",
+            "POST, /files/upload",      // 上传必须登录
             "PUT, /files/a.png",
     })
     void everythingElseRequiresToken(String method, String path) {

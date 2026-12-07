@@ -30,11 +30,8 @@ public final class PublicEndpoints {
         if (get && path.startsWith("/files/")) {
             return true;
         }
-        if (post && ("/user/login".equals(path) || "/user/register".equals(path)
-                || "/admin/login".equals(path))) {
-            return true;
-        }
-        // 临时放行：线上前端的头像上传请求还没带令牌头，等前端切片 A 发布后删除这一行（任务 3.4）
-        return post && "/files/upload".equals(path);
+        // 上传必须登录（frontend-hardening 切片 A 已上线：上传请求带令牌头）
+        return post && ("/user/login".equals(path) || "/user/register".equals(path)
+                || "/admin/login".equals(path));
     }
 }

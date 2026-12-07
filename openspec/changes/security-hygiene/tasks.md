@@ -22,8 +22,8 @@
 - [x] 3.1 下载端点改写：按完整文件名精确匹配、按实际类型返回 `Content-Type`、加 `X-Content-Type-Options: nosniff` 与缓存头、删除每次请求的目录扫描（`FileController.java:62-83`）。验证：curl 断言响应头；以文件名片段请求返回 404；以不存在的文件名请求返回 404 且响应体为空。（1h）
 - [x] 3.2 上传端点改写：按魔数与完整解码校验类型、2MB 上限、UUID 文件名、去掉 `synchronized` 与 `sleep`、失败如实返回（`FileController.java:35-56`）；`application.yml` 的 multipart 上限由 100MB 降到 2MB。验证：用 `MockMultipartFile` 写 4 条用例（改名的文本文件被拒、正常 PNG 通过、3MB 被拒、存储目录不可写时返回失败）。（1.5h）
 - [x] 3.3 访问地址改为相对路径：上传返回 `/files/{名}`，默认头像同样为相对路径，删除 `ServerConfig.getFileBaseUrl()` 与 `getUrl()`；编写存量地址归一化 SQL（只处理以 `http` 开头的值，提取文件名）。验证：单测断言返回值以 `/files/` 开头且不含主机名；在演示库上执行 SQL 前后各 `SELECT COUNT(*)` 并记录。（1h）
-- [ ] 3.4 上传端点纳入鉴权（**未完成，暂缓**），头像下载的 GET 请求保持公开（`WebConfig.java:32`）。**发布前置条件：线上前端已发布 `frontend-hardening` 切片 A（上传带令牌头）**。验证：不带令牌上传返回 401；带令牌上传成功；`<img>` 直链仍能显示头像；线上用户端"个人信息"页上传头像后刷新仍可见。（0.5h）
-  - 现状（2026-12-07）：线上前端还没发布 `frontend-hardening` 切片 A（上传请求未带令牌头），所以 `PublicEndpoints` 里**临时放行** `POST /files/upload`。类型、大小、文件名、如实失败、存储目录 256MB 容量上限都已生效；鉴权这一条等前端切片 A 上线后移除放行并补测。
+- [x] 3.4 上传端点纳入鉴权，头像下载的 GET 请求保持公开（`WebConfig.java:32`）。**发布前置条件：线上前端已发布 `frontend-hardening` 切片 A（上传带令牌头）**。验证：不带令牌上传返回 401；带令牌上传成功；`<img>` 直链仍能显示头像；线上用户端"个人信息"页上传头像后刷新仍可见。（0.5h）
+  - 完成（2026-12-07 23:1x）：前端切片 A 上线（上传请求带令牌头）后，移除了 `PublicEndpoints` 里的临时放行并重新部署。验证：不带令牌 401、带无效令牌 401、带读者令牌上传成功、`GET /files/{名}` 仍公开返回图片、经 nginx 的未登录上传 401。
 
 ## 4. 暴露面收敛（S6 接口侧、S8、L3、L5）
 
@@ -60,7 +60,7 @@
 | --- | --- | --- | --- |
 | 1 | 注册后日志无密码 | 注册测试账号后 `journalctl -u reading-room --since "-15 min" \| grep -c -F "<密码>"` | 0（用户与临时管理员都是 0） |
 | 2 | 资料更新带 `password`/`role`/`username` 不生效 | 带令牌 `POST /user`（本项目该接口是 POST，proposal 里写的 PUT 是笔误）提交 `{id,nickname,password,role,username}` | code 0；库里用户名、角色、密码哈希都没变，昵称已更新；原密码可登录，提交的那个密码不能登录 |
-| 3 | 上传 | 文本改名 `.png`；3MB 文件；不带令牌上传 | 改名 → `只支持 JPG、PNG、GIF 格式的图片`；3MB → `文件大小超过限制，最大 2MB`；**不带令牌仍成功**——见任务 3.4（暂缓） |
+| 3 | 上传 | 文本改名 `.png`；3MB 文件；不带令牌上传 | 改名 → `只支持 JPG、PNG、GIF 格式的图片`；3MB → `文件大小超过限制，最大 2MB`；不带令牌 → 401（前端切片 A 上线后补上，见任务 3.4 的完成记录） |
 | 4 | 按返回地址取回是图片 | 上传返回 `/files/<uuid>.png` 后，分别经 nginx 请求 `/files/<uuid>.png` 与 `/api/files/<uuid>.png` | 200，`Content-Type: image/png`、`X-Content-Type-Options: nosniff`、`Cache-Control: public, max-age=86400`；文件名片段、不存在的文件 → 404 且响应体为空；`..%2f..%2fetc%2fpasswd` → 400 |
 | 5 | 匿名消息不带身份 | `GET /chat/history/1`（带令牌） | 匿名消息 `name`/`userId`/`avatar` 全为 null、`isAnonymous=true`；`limit=10000` 返回 24 条（≤100；本房间总数不足 100，上限由单测覆盖） |
 | 6 | 登录失败锁定 | 用户端、管理员端各连续 5 次错误密码后，第 6 次用正确密码；`TTL auth:lock:*` | 第 6 次被拒并提示"已锁定 15 分钟"；锁键 TTL=900 秒、失败计数已清零；删除锁键（模拟到期）后正确密码可登录 |
