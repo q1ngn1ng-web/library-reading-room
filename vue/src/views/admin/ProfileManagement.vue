@@ -8,16 +8,14 @@
         <el-card shadow="hover" class="avatar-card">
           <div class="avatar-container">
             <el-avatar :size="120" :src="resolveAvatar(form.avatar)"></el-avatar>
-            <h3>{{ form.name || '管理员' }}</h3>
-            <p>{{ form.role || 'ADMIN' }}</p>
+            <h3>{{ form.nickname || form.username || '管理员' }}</h3>
+            <p>{{ form.role === 2 ? '超级管理员' : '管理员' }}</p>
           </div>
 
           <el-upload
             class="avatar-uploader"
-            action="/admin/avatar"
-            :headers="uploadHeaders"
+            :http-request="uploadAvatar"
             :show-file-list="false"
-            :on-success="handleAvatarSuccess"
             :before-upload="beforeAvatarUpload">
             <el-button type="primary" size="small">更换头像</el-button>
           </el-upload>
@@ -31,24 +29,14 @@
             <span>基本信息</span>
           </div>
 
+          <!-- 管理员账号只有用户名、昵称、头像三项；用户名是登录凭据，不允许在这里改 -->
           <el-form :model="form" :rules="rules" ref="form" label-width="80px">
-            <el-form-item label="用户名" prop="name">
-              <el-input v-model="form.name"></el-input>
+            <el-form-item label="用户名">
+              <el-input :value="form.username" disabled></el-input>
             </el-form-item>
 
-            <el-form-item label="性别" prop="sex">
-              <el-radio-group v-model="form.sex">
-                <el-radio label="男">男</el-radio>
-                <el-radio label="女">女</el-radio>
-              </el-radio-group>
-            </el-form-item>
-
-            <el-form-item label="年龄" prop="age">
-              <el-input-number v-model="form.age" :min="18" :max="100"></el-input-number>
-            </el-form-item>
-
-            <el-form-item label="手机号" prop="phone">
-              <el-input v-model="form.phone"></el-input>
+            <el-form-item label="昵称" prop="nickname">
+              <el-input v-model="form.nickname" maxlength="20" show-word-limit></el-input>
             </el-form-item>
 
             <el-form-item>
@@ -87,6 +75,7 @@
 
 <script>
 import request from '@/utils/request'
+import { uploadFile, validateImageFile } from '@/utils/upload'
 import { resolveAvatar } from '@/utils/avatar'
 
 export default {
@@ -113,27 +102,15 @@ export default {
       defaultAvatar: require('@/assets/default-avatar.png'),
       form: {
         id: null,
-        name: '',
-        sex: '男',
-        age: 30,
-        phone: '',
+        username: '',
+        nickname: '',
         avatar: '',
-        role: 'ADMIN'
+        role: 1
       },
       rules: {
-        name: [
-          { required: true, message: '请输入用户名', trigger: 'blur' },
-          { min: 2, max: 20, message: '长度在 2 到 20 个字符', trigger: 'blur' }
-        ],
-        sex: [
-          { required: true, message: '请选择性别', trigger: 'change' }
-        ],
-        age: [
-          { required: true, message: '请输入年龄', trigger: 'blur' }
-        ],
-        phone: [
-          { required: true, message: '请输入手机号', trigger: 'blur' },
-          { pattern: /^1[3-9]\d{9}$/, message: '请输入正确的手机号码', trigger: 'blur' }
+        nickname: [
+          { required: true, message: '请输入昵称', trigger: 'blur' },
+          { min: 1, max: 20, message: '长度在 1 到 20 个字符', trigger: 'blur' }
         ]
       },
       passwordForm: {
@@ -155,9 +132,6 @@ export default {
           { required: true, validator: validatePass, trigger: 'blur' }
         ]
       },
-      uploadHeaders: {
-        'Authorization': localStorage.getItem('admin-token') || ''
-      }
     }
   },
   created() {
@@ -173,17 +147,19 @@ export default {
     updateProfile() {
       this.$refs.form.validate(valid => {
         if (valid) {
-          request.put(`/admin/update/${this.form.id}`, this.form).then(res => {
+          // 后端只接受昵称与头像；用户名、角色不在更新范围内
+          request.put(`/admin/update/${this.form.id}`, {
+            nickname: this.form.nickname,
+            avatar: this.form.avatar
+          }).then(res => {
             if (res.code === '0') {
-              this.$message.success('个人信息更新成功')
               // 更新 localStorage 中的管理员信息
-              const updatedInfo = { ...this.form }
+              const updatedInfo = { ...this.form, name: this.form.nickname || this.form.username }
               this.$emit('info-updated', updatedInfo)
             } else {
               this.$message.error(res.msg || '更新失败')
             }
-          }).catch(err => {
-            //console.error('更新个人信息失败', err)
+          }).catch(() => {
             this.$message.error('更新个人信息失败')
           })
         } else {
@@ -206,8 +182,7 @@ export default {
             } else {
               this.$message.error(res.msg || '密码修改失败')
             }
-          }).catch(err => {
-            //console.error('密码修改失败', err)
+          }).catch(() => {
             this.$message.error('密码修改失败')
           })
         } else {
@@ -215,30 +190,22 @@ export default {
         }
       })
     },
-    // 上传头像成功回调
-    handleAvatarSuccess(res) {
-      if (res.code === '0') {
-        this.form.avatar = res.data
-        // 更新 localStorage 中的管理员信息
-        const updatedInfo = { ...this.form }
-        this.$emit('info-updated', updatedInfo)
-        this.$message.success('头像上传成功')
-      } else {
-        this.$message.error(res.msg || '头像上传失败')
-      }
+    // 更换头像：走 axios 实例（带接口前缀与管理员令牌）；失败时把后端的原因显示出来
+    uploadAvatar(options) {
+      return uploadFile('/admin/avatar', options.file, 'admin').then(res => {
+        if (res.code === '0' && res.data) {
+          this.form.avatar = res.data
+          const updatedInfo = { ...this.form, name: this.form.nickname || this.form.username }
+          this.$emit('info-updated', updatedInfo)
+          this.$message.success('头像上传成功')
+        } else {
+          this.$message.error(res.msg || '头像上传失败')
+        }
+      })
     },
-    // 上传头像前的校验
+    // 上传头像前的校验：类型与大小
     beforeAvatarUpload(file) {
-      const isJPG = file.type === 'image/jpeg' || file.type === 'image/png'
-      const isLt2M = file.size / 1024 / 1024 < 2
-
-      if (!isJPG) {
-        this.$message.error('上传头像图片只能是 JPG 或 PNG 格式!')
-      }
-      if (!isLt2M) {
-        this.$message.error('上传头像图片大小不能超过 2MB!')
-      }
-      return isJPG && isLt2M
+      return validateImageFile(file, this.$message)
     }
   }
 }
