@@ -204,6 +204,8 @@ export default {
       }).then(() => {
         localStorage.removeItem('user')
         localStorage.removeItem('user-token')
+        // 当前预约是上一个账号的状态：不清掉，同一浏览器换账号登录后会被路由守卫误判为"有预约"
+        localStorage.removeItem('activeReservation')
         this.$router.push('/login')
         this.$message.success('已退出登录')
       }).catch(() => {})

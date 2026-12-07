@@ -32,7 +32,6 @@ export function getFloors() {
 // 创建预约
 export function reserveSeat(data) {
   // 确保data包含userId、seatId等必要字段
-  // console.log('API 发送预约数据:', data)
   return request({
     url: '/reservations/reserve',
     method: 'post',

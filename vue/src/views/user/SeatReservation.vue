@@ -360,13 +360,6 @@ export default {
       const startTime = isToday ? minTime : '08:00';
       const endTime = '21:30'; // 最晚可预约到21:30
 
-      console.log('时间选择配置:', {
-        当前时间: `${currentHour}:${currentMinute}`,
-        计算的最早时间: minTime,
-        是否今天: isToday,
-        开始时间: startTime,
-        结束时间: endTime
-      });
 
       // 如果是今天预约，使用当前时间后最近的30分钟点作为最早可选时间
       // 如果是明天预约，允许从8点开始选择
@@ -428,7 +421,6 @@ export default {
 
       // 初始化楼层
       await this.initializeFloor(this.currentFloor || 1)
-      console.log('当前总楼层数:', this.totalFloors)
 
       // 获取座位信息
       await this.fetchFloorSeats(this.currentFloor)
@@ -535,10 +527,6 @@ export default {
         remark: ''
       }
 
-      console.log('打开预约对话框，默认时间设置:', {
-        开始时间: this.reservationForm.startTime,
-        结束时间: this.reservationForm.endTime
-      });
 
       // 显示预约对话框
       this.showReservationDialog = true
@@ -561,12 +549,6 @@ export default {
 
     // 记录时间选择器的焦点事件，用于调试
     logTimeSelection(type) {
-      console.log(`${type} 选择器获得焦点`, {
-        当前日期: this.reservationForm.date,
-        当前开始时间: this.reservationForm.startTime,
-        当前结束时间: this.reservationForm.endTime,
-        时间选项: this.startTimeOptions
-      });
     },
 
     // 提交预约

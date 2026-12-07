@@ -77,7 +77,6 @@ request.interceptors.response.use(
     },
     error => {
         // 增强错误处理
-        // console.error('API请求错误:', error);
 
         // 认证过期（HTTP 401）：统一登出
         if (error.response && error.response.status === 401) {

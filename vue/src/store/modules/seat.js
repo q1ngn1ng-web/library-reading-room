@@ -68,11 +68,6 @@ const mutations = {
       // 设置聊天室访问权限
       state.chatAvailable = hasValidStatus || hasValidNestedStatus;
 
-      // console.log('更新预约信息和聊天室权限:', {
-      //   状态: reservation.status,
-      //   嵌套状态: nestedStatus,
-      //   可访问聊天室: state.chatAvailable
-      // });
 
       localStorage.setItem('activeReservation', JSON.stringify(reservation))
     } else {
@@ -100,13 +95,9 @@ const actions = {
     try {
       // 获取楼层信息
       const floorsResponse = await getFloors()
-      // console.log('获取的楼层信息:', floorsResponse)
 
       if (floorsResponse.code === '0') {
         const floors = floorsResponse.data
-        // console.log('楼层数量:', floors.length, '楼层数据:', floors)
-//
-        // 设置总楼层数
         commit('SET_TOTAL_FLOORS', floors.length)
         commit('SET_CURRENT_FLOOR', floorNumber || 1)
       }
@@ -116,7 +107,6 @@ const actions = {
 
       return true
     } catch (error) {
-      // console.error('初始化楼层数据失败:', error)
       return false
     }
   },
@@ -132,7 +122,6 @@ const actions = {
   async fetchFloorSeats({ commit }, floorNumber) {
     try {
       const response = await getSeatStatus(floorNumber)
-      // console.log('获取到的座位状态:', response)
 
       // 检查响应结构
       if (response.code === '0' && response.data) {
@@ -142,7 +131,6 @@ const actions = {
           floorNumber,
           seats: seats
         })
-        // console.log('更新楼层座位状态成功(标准格式):', seats)
         return seats
       } else if (Array.isArray(response)) {
         // 数组格式（后端直接返回数组）
@@ -151,14 +139,12 @@ const actions = {
           floorNumber,
           seats: seats
         })
-        // console.log('更新楼层座位状态成功(数组格式):', seats)
         return seats
       } else {
         console.warn('座位数据格式不符合预期:', response)
         return []
       }
     } catch (error) {
-      // console.error('获取座位状态失败:', error)
       return []
     }
   },
@@ -177,7 +163,6 @@ const actions = {
       }
       return null
     } catch (error) {
-      // console.error('获取座位详情失败:', error)
       return null
     }
   },
@@ -206,7 +191,6 @@ const actions = {
             seatNumber: activeReservation.seatNumber,
             updates: { status: 1 } // 使用状态值1表示"预约中"
           })
-          // console.log('已更新座位状态为"预约中"')
         }
 
         // 从后端获取最新的座位状态
@@ -226,7 +210,6 @@ const actions = {
         message: response.msg || '预约失败'
       }
     } catch (error) {
-      // console.error('预约座位失败:', error)
       return {
         success: false,
         message: '预约请求出错'
@@ -259,7 +242,6 @@ const actions = {
               seatNumber: state.activeReservation.seatNumber,
               updates: { status: 0 } // 使用状态值0表示"可预约"
             })
-            // console.log('已更新座位状态为"可预约"')
           }
         }
 
@@ -318,12 +300,10 @@ const actions = {
         timeout_at: timeoutAt.toISOString()
       };
 
-      // console.log('签到数据:', checkInData);
 
       // 调用签到API
       const response = await checkIn(state.activeReservation.reservationId, checkInData)
       if (response.code === '0') {
-        // console.log('签到成功，原状态:', state.activeReservation.status)
 
         // 更新活跃预约状态 - 使用数字5表示"签到完成"状态
         const updatedReservation = {
@@ -334,7 +314,6 @@ const actions = {
           timeout_at: timeoutAt.toISOString()    // 更新超时时间
         }
 
-        // console.log('更新后的预约状态:', updatedReservation.status)
         commit('SET_ACTIVE_RESERVATION', updatedReservation)
 
         // 立即刷新本地存储以确保状态持久化
@@ -356,7 +335,6 @@ const actions = {
                 startTime: currentTime.toISOString()  // 更新开始时间
               }
             })
-            // console.log('已更新座位状态为"已占用"')
           }
         }
 
@@ -381,7 +359,6 @@ const actions = {
         message: response.msg || '签到失败'
       }
     } catch (error) {
-      // console.error('签到失败:', error)
       return {
         success: false,
         message: '签到请求出错'
@@ -414,7 +391,6 @@ const actions = {
               seatNumber: state.activeReservation.seatNumber,
               updates: { status: 0 } // 使用状态值0表示"可预约"
             })
-            // console.log('已更新座位状态为"可预约"')
           }
         }
 
@@ -444,7 +420,6 @@ const actions = {
         message: response.msg || '退座失败'
       }
     } catch (error) {
-      // console.error('签到失败:', error)
       return {
         success: true
       }
@@ -458,17 +433,14 @@ const actions = {
       const currentUser = JSON.parse(localStorage.getItem('user') || '{}')
       const userId = currentUser.id
 
-      // console.log('获取当前预约 - 用户ID:', userId)
 
       // 从服务器获取最新状态
       const response = await getCurrentReservation(userId)
-      // console.log('从服务器获取的预约信息:', response)
 
       if (response.code === '0') {
         // 先检查是否有有效的数据对象
         if (response.data && typeof response.data === 'object' && !Array.isArray(response.data)) {
           // 打印详细的预约数据，便于调试
-          // console.log('服务器返回的预约数据详情:', JSON.stringify(response.data, null, 2))
 
           // 处理嵌套的数据结构
           const responseData = response.data;
@@ -482,7 +454,6 @@ const actions = {
 
             // 检查是否包含必要字段
             if (!reservationData.id) {
-              // console.log('返回的预约数据缺少必要字段，视为无预约');
               commit('SET_ACTIVE_RESERVATION', null);
               localStorage.removeItem('activeReservation');
               return null;
@@ -512,7 +483,6 @@ const actions = {
             // 处理非嵌套数据（兼容旧格式）
             // 检查是否包含必要字段
             if (!responseData.reservationId && !responseData.id) {
-              // console.log('返回的预约数据缺少必要字段，视为无预约');
               commit('SET_ACTIVE_RESERVATION', null);
               localStorage.removeItem('activeReservation');
               return null;
@@ -553,7 +523,6 @@ const actions = {
             processedReservation.status = 1;
           }
 
-          // console.log('处理后的预约数据:', processedReservation);
 
           // 更新座位状态以匹配预约状态
           if (processedReservation.floorNumber && processedReservation.seatNumber) {
@@ -569,7 +538,6 @@ const actions = {
                 seatNumber: processedReservation.seatNumber,
                 updates: { status: processedReservation.status }
               });
-              // console.log(`已同步座位状态为: ${processedReservation.status}`);
             }
           }
 
@@ -577,7 +545,6 @@ const actions = {
           return processedReservation;
         } else {
           // 服务器返回无效数据或字符串消息
-          // console.log('服务器未返回有效的预约数据:', response.data);
           commit('SET_ACTIVE_RESERVATION', null);
           localStorage.removeItem('activeReservation');
         }
@@ -585,7 +552,6 @@ const actions = {
 
       return null;
     } catch (error) {
-      // console.error('获取当前预约失败:', error);
       commit('SET_ACTIVE_RESERVATION', null);
       localStorage.removeItem('activeReservation');
       return null;
@@ -619,16 +585,9 @@ const actions = {
             timeoutAt = new Date(startTime.getTime() + 30 * 60 * 1000);
           }
 
-          // console.log('超时检查:', {
-          //   currentTime,
-          //   timeoutAt,
-          //   isReserved,
-          //   reservation
-          // });
 
           // 如果处于预约状态且已超过最晚签到时间，则自动取消预约
           if (isReserved && timeoutAt && currentTime > timeoutAt) {
-            // console.log('预约已超时，自动取消:', reservation.reservationId);
 
             // 调用接口取消超时预约
             const response = await cancelReservation(reservation.reservationId, 'timeout');
@@ -660,13 +619,11 @@ const actions = {
               // 在前端弹出通知
               Message.warning('您的预约已超时自动取消');
             } else {
-              // console.error('自动取消预约失败:', response);
             }
           } else {
             // 调用后端检查接口
             const response = await checkTimeout(state.activeReservation.reservationId);
             if (response.code === '0' && response.data && response.data.isTimeout) {
-              // console.log('后端返回超时状态，更新预约:', response.data);
 
               // 根据后端返回更新预约状态
               commit('ADD_PAST_RESERVATION', {
@@ -692,7 +649,6 @@ const actions = {
             }
           }
         } catch (error) {
-          // console.error('检查超时失败:', error);
         }
       }
     }, 60000); // 每分钟检查一次
@@ -771,13 +727,6 @@ const getters = {
     const hasValidStatus = validStatuses.includes(Number(mainStatus)) ||
                          validStatuses.includes(Number(nestedStatus));
 
-    // console.log('聊天室访问权限检查:', {
-    //   activeReservation: !!state.activeReservation,
-    //   mainStatus,
-    //   nestedStatus,
-    //   hasValidStatus,
-    //   chatAvailable: state.chatAvailable
-    // });
 
     return hasValidStatus;
   },

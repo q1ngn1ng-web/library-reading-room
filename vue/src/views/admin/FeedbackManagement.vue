@@ -38,13 +38,16 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="150">
+      <el-table-column label="操作" width="240">
         <template slot-scope="s">
           <template v-if="s.row.status === 0">
             <el-button size="mini" type="primary" @click="handle(s.row, 1)">处理</el-button>
             <el-button size="mini" @click="handle(s.row, 2)">驳回</el-button>
           </template>
           <span v-else style="color:#909399;font-size:12px">{{ s.row.handleNote || '-' }}</span>
+          <!-- 举报的是某条聊天消息时，管理员可以直接把这条消息删掉 -->
+          <el-button v-if="s.row.targetMessageId" size="mini" type="danger" plain
+                     @click="deleteMessage(s.row)">删除消息</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -58,6 +61,7 @@
 </template>
 
 <script>
+import request from '@/utils/request'
 import { feedbackList, handleFeedback } from '@/api/feedback'
 
 export default {
@@ -87,6 +91,23 @@ export default {
           if (res.code === '0') { this.$message.success('已处理'); this.loadData() }
           else this.$message.error(res.msg)
         })
+      }).catch(() => {})
+    },
+    // 删除被举报的聊天消息（后端接口只对管理员开放）
+    deleteMessage(row) {
+      this.$confirm('删除后该消息会从聊天室历史中移除，无法恢复。确认删除？', '删除违规消息', {
+        type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消'
+      }).then(() => request({
+        url: `/chat/${row.targetMessageId}`,
+        method: 'delete',
+        role: 'admin'
+      })).then(res => {
+        if (res.code === '0') {
+          this.$message.success('消息已删除')
+          this.loadData()
+        } else {
+          this.$message.error(res.msg || '删除失败')
+        }
       }).catch(() => {})
     },
     typeText(t) { return { TALK: '喧哗', EAT: '饮食', SEAT_OCCUPY: '占座', OTHER: '其他' }[t] || t },

@@ -220,8 +220,7 @@ export default {
         } else {
           this.$message.error(res.msg || '获取仪表盘数据失败')
         }
-      }).catch(err => {
-        //console.error('获取仪表盘数据失败', err)
+      }).catch(() => {
         this.$message.error('获取仪表盘数据失败')
       }).finally(() => {
         this.loading = false
